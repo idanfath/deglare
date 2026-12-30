@@ -51,7 +51,7 @@ deglare video interview.mov --eco --fps 15 -o review.mp4
 
 File commands run without a display unless you add `--preview`. Omit `-o` to save beside the input as `portrait-deglare.png` or `interview-deglare.mp4`. Existing files are protected. Choose PNG, JPEG or WebP for photos and MP4, MOV or MKV for videos. Video output uses H.264 and includes the first audio track as AAC when available.
 
-**Side by side** (`--compare`) puts the original on the left and the correction on the right. It doubles the width of the saved file or camera feed. Turn it off for a single corrected image. Try `--strength 0.5` if skin below the eyes looks too smooth.
+**Side by side** (`--compare`) puts the original on the left and the correction on the right. It doubles the width of the saved file or camera feed. Turn it off for a single corrected image. Try `--strength 0.5` if the lenses look too dark or too warm.
 
 ## Webcam monitor
 
@@ -147,6 +147,6 @@ Select the virtual device printed by Deglare in your call app. Keep your usual m
 
 ## How it works
 
-The bundled [MediaPipe Face Landmarker](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) locates one face. OpenCV aligns a small region around both eyes, reduces yellow and green casts and blends bright patches below the eyelids with nearby skin tones. No face images are sent to a service.
+The bundled [MediaPipe Face Landmarker](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) locates one face. OpenCV aligns a small region around both eyes. For each lens, Deglare measures your skin colour and the colour of the reflection, then subtracts the added light. The measurements follow the exposure and white balance of the current video, and the eyes are handled separately so they stay neutral. No face images are sent to a service.
 
-Reflections that hide pupil detail cannot be reliably reversed. Strong glare, tinted lenses, rapid movement or looking away can leave artifacts. The filter estimates glare from colour and brightness and can soften skin even without glasses. Check a short sample before processing a long recording.
+Reflections that hide pupil detail cannot be reliably reversed. Strong glare, tinted lenses, rapid movement or looking away can leave artifacts. White reflections are mostly left alone because they look like the frame or a highlight. Faint outlines can remain around strong reflections. Check a short sample before processing a long recording.

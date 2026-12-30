@@ -29,45 +29,122 @@ def blur(a, s):
     return cv.GaussianBlur(a, (0, 0), s)
 
 
-Y, X = np.mgrid[:110, :280].astype("float32")
-EYES = ((33, 133, 145, 159), (362, 263, 374, 386))
+Y, X = np.mgrid[:130, :280].astype("float32")
+LINEAR = (np.arange(256, dtype=np.float32) / 255) ** 2.2
+RIDGE = cv.getStructuringElement(cv.MORPH_ELLIPSE, (13, 13))
+# Outer and inner corners, lid midpoints, then the rest of each eyelid contour.
+EYES = (
+    (33, 133, 145, 159, 7, 163, 144, 153, 154, 155, 173, 157, 158, 160, 161, 246),
+    (362, 263, 374, 386, 382, 381, 380, 373, 390, 249, 466, 388, 387, 385, 384, 398),
+)
 
 
-def correction(roi, eyes):
-    f = roi.astype(np.float32)
-    b, g, r = cv.split(f)
-    out = f.copy()
-    detail = (g - blur(g, 1.1)) * 0.36
-    for cx, cy, lower in eyes:
-        x, y = X - cx, Y - cy
-        lens = sat((1 - (x / 48) ** 2 - ((y - 2) / 37) ** 2) * 4)
-        # Only neutralize a colour cast over the pupil. The lower lens
-        # can also be reconstructed from nearby cheek colour.
-        yellow = sat((g - b - 10) / 16) * sat((39 - r + g) / 19)
-        white = sat((g - 140) / 45) * sat((38 - r + g) / 23)
-        if np.max((yellow + white) * lens) < 0.22:
-            continue
-        excess = blur(yellow, 1.25) * lens
-        glare = excess * np.maximum(0, g - r + 24)
-        out -= glare[:, :, None] * np.float32([0.18, 1, 0.36])
-        cheek = f[int(cy) + 38 : int(cy) + 54, int(cx) - 21 : int(cx) + 21]
-        if not cheek.size:
-            continue
-        tone = np.median(cheek.reshape(-1, 3), axis=0)
-        skin = tone + np.clip((y - 38) * 0.95, -42, 0)[:, :, None]
-        skin += np.clip(blur(f, 5) - skin, -16, 16) * 0.32
-        patch = blur(cv.dilate(np.maximum(yellow, white), np.ones((7, 7), np.uint8)), 2)
-        rim = sat((g - blur(g, 3) - 6) / 20) * sat((g - 125) / 36) * sat((y - 17) / 9)
-        guard = sat((Y - lower + 3 - 3 * np.exp(-((x / 25) ** 2))) / 5)
-        alpha = lens * guard * patch * sat((r - 58) / 42) * (1 - rim)
-        out += (skin + detail[:, :, None] - out) * alpha[:, :, None]
-    return out - f
+def guided(guide, a):
+    """Smooth a while following the edges in guide."""
+    size = (5, 5)
+    mg, ma = cv.blur(guide, size), cv.blur(a, size)
+    slope = cv.blur(guide * a, size) - mg * ma
+    slope /= cv.blur(guide * guide, size) - mg * mg + 2e-4
+    return cv.blur(slope, size) * guide + cv.blur(ma - slope * mg, size)
+
+
+def calibrate(soft, base, skin):
+    """Measure skin and reflection colours in one lens.
+
+    Returns blue/red and green/red of the skin, then two weights which predict
+    the red part of a reflection from its excess green and blue.
+    """
+    b, g, r = cv.split(soft)
+    lit = skin & (r > 0.25)
+    if np.count_nonzero(lit) < 200:
+        return None
+    # Skin behind a lens is a little less red than the bare cheek below it.
+    kg = np.clip(np.quantile(g[lit] / r[lit], 0.25), base[1], base[1] * 1.22)
+    clean = lit & (g < r * kg * 1.08)
+    kb = base[0]
+    if np.count_nonzero(clean) > 50:
+        kb = np.clip(np.median(b[clean] / r[clean]), base[0] * 0.9, base[0] * 1.5)
+    # Skin changes slowly, so sharp steps in excess green are reflections.
+    steps = [
+        np.concatenate([cv.Sobel(z, -1, 1, 0)[skin], cv.Sobel(z, -1, 0, 1)[skin]])
+        for z in (g - kg * r, b - kb * r, r)
+    ]
+    a = np.stack(steps[:2], 1)
+    weighted = a * np.abs(a[:, :1])
+    ridge = np.eye(2) * len(a) * 2e-4
+    prior = [0.85 / (1 - 0.85 * min(kg, 0.8)), 0]
+    weights = np.linalg.solve(
+        weighted.T @ a + ridge, weighted.T @ steps[2] + ridge @ prior
+    )
+    return np.float32([kb, kg, *weights])
+
+
+def reflection(light, eye, previous):
+    """Estimate the light added by one lens, plus the colours used to find it."""
+    cx, cy = eye[:2].mean(axis=0)
+    x, y = X - cx, Y - cy
+    lens = sat((1 - (x / 54) ** 4 - ((y - 10) / 45) ** 4) * 4)
+    top, left = max(0, int(cy) + 58), max(0, int(cx) - 24)
+    cheek = light[top : top + 16, left : max(0, int(cx) + 24)]
+    if cheek.shape[0] < 6 or not cheek.shape[1]:
+        return 0, previous
+    tone = np.median(cheek.reshape(-1, 3), axis=0) + 1e-3
+    f = light / tone[2]
+    base = tone / tone[2]
+    soft = blur(f, 1.2)
+    b, g, r = cv.split(soft)
+
+    # Clear frames are bright neutral ridges. Green ridges are reflections.
+    rim = cv.morphologyEx(blur(f[:, :, 0], 0.7), cv.MORPH_TOPHAT, RIDGE) / base[0]
+    rim = blur(cv.dilate(sat((rim - 0.45) * 2.5), np.ones((3, 3))), 0.8)
+    rim *= 1 - sat(((g - (b + r) / 2) / (g + 1e-3) - 0.04) / 0.08)
+    hull = np.zeros(lens.shape, np.float32)
+    contour = cv.convexHull(np.round(eye).astype(np.int32))
+    cv.fillConvexPoly(hull, contour, 1.0)
+    skin = (lens > 0.6) & (rim < 0.1) & (cv.dilate(hull, np.ones((7, 7))) < 0.5)
+
+    colour = calibrate(soft, base, skin)
+    if colour is None:
+        colour = previous
+    elif previous is not None:
+        colour = previous * 0.85 + colour * 0.15
+    if colour is None:
+        return 0, None
+    kb, kg, wg, wb = colour
+
+    # Video stores colour at half resolution. Follow the sharper brightness.
+    luma = f @ np.float32([0.07, 0.72, 0.21])
+    b, g, r = (guided(luma, z) for z in cv.split(f))
+    green, blue = g - kg * r, b - kb * r
+    green = np.maximum(green, 0)
+    red = np.clip(wg * green + wb * blue, 0.5 * green, 2.5 * green)
+    # Blue may go below zero to undo colour bleeding at the edges.
+    out = cv.merge([blue + kb * red, green + kg * red, red])
+    # Shaded skin above the eye is naturally less red.
+    floor = 0.05 + 0.12 * sat((-8 - y) / 10)
+    out *= sat((green - floor * r) / 0.05)[:, :, None]
+
+    # Eye whites and irises are close to neutral instead of skin coloured. Where
+    # the eye is yellower than skin, lids and lashes still follow the skin model.
+    grey = np.minimum(b, r)
+    cast = np.maximum(g - grey * 1.06, 0)
+    green = sat((g / (r + 1e-3) - 0.82) / 0.1) * sat((cast / (g + 0.01) - 0.05) / 0.1)
+    yellow = sat((kb / kg - b / (g + 1e-3)) / 0.1) * (1 - green)
+    grey = np.maximum(grey - cast * 0.5, g * 0.3)
+    eyeball = (cv.merge([b, g, r]) - grey[:, :, None]) * green[:, :, None]
+    eyeball += out * yellow[:, :, None]
+    aperture = blur(hull, 1.0)[:, :, None]
+    out += (eyeball - out) * aperture
+
+    out = np.minimum(out * tone[2], light * 0.85)
+    return out * (lens[:, :, None] * (1 - rim[:, :, None] * (1 - aperture))), colour
 
 
 class Engine:
     def __init__(self, opts):
         self.opts = opts
         self.points = None
+        self.colours = [None, None]
         self.next = 0
         self.detected = self.checks = 0
         self.detector = None
@@ -119,9 +196,19 @@ class Engine:
         )
         return pts
 
+    def correction(self, roi, eyes):
+        light = LINEAR[roi]
+        out = light.copy()
+        for i, eye in enumerate(eyes):
+            added, self.colours[i] = reflection(light, eye, self.colours[i])
+            out -= added
+        return np.maximum(out, 0) ** (1 / 2.2) * 255 - roi
+
     def apply(self, frame, clock):
         if not self.detector:
             return frame
+        if self.points is None:
+            self.colours = [None, None]
         if clock + 1e-7 >= self.next:
             self.points = self.locate(frame, clock)
             period = 1 / self.opts.process_fps
@@ -136,15 +223,14 @@ class Engine:
             return frame
         mx, my = centers.mean(axis=0)
         x0, y0 = max(0, int(mx - dist * 1.6)), max(0, int(my - dist * 1.1))
-        crop = frame[y0 : int(my + dist * 1.1), x0 : int(mx + dist * 1.6)]
+        crop = frame[y0 : int(my + dist * 1.3), x0 : int(mx + dist * 1.6)]
         if not crop.size:
             return frame
         mat = np.float32([[dx, dy, 0], [-dy, dx, 0]]) * (115 / dist**2)
         mat[:, 2] = [140, 51] - mat[:, :2] @ [mx - x0, my - y0]
         local = cv.transform(eyes - [x0, y0], mat)
-        params = [(*e[:2].mean(axis=0), e[2, 1]) for e in local]
-        roi = cv.warpAffine(crop, mat, (280, 110), borderMode=cv.BORDER_REPLICATE)
-        delta = correction(roi, params)
+        roi = cv.warpAffine(crop, mat, (280, 130), borderMode=cv.BORDER_REPLICATE)
+        delta = self.correction(roi, local)
         change = cv.warpAffine(delta, cv.invertAffineTransform(mat), crop.shape[1::-1])
         crop[:] = np.clip(crop + change * self.opts.strength + 0.5, 0, 255)
         return frame

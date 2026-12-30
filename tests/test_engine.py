@@ -1,0 +1,57 @@
+import unittest
+from types import SimpleNamespace
+
+import cv2 as cv
+import numpy as np
+
+from deglare.engine import Engine
+
+ANGLES = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+
+
+def eye(cx, cy=51):
+    corners = [[cx - 22, cy], [cx + 22, cy], [cx, cy + 6], [cx, cy - 6]]
+    lids = np.stack([cx + 22 * np.cos(ANGLES), cy + 6 * np.sin(ANGLES)], 1)
+    return np.float32([*corners, *lids])
+
+
+def srgb(linear):
+    return (np.clip(linear, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)
+
+
+class CorrectionTest(unittest.TestCase):
+    def setUp(self):
+        shade = np.linspace(1, 0.85, 280, dtype=np.float32)[None, :, None]
+        self.skin = np.ones((130, 280, 3), np.float32) * [0.13, 0.2, 0.42] * shade
+        self.glare = np.zeros_like(self.skin)
+        self.glare[64:84, 60:100] = [0.05, 0.2, 0.17]
+        self.eyes = [eye(82.5), eye(197.5)]
+
+    def fix(self, linear):
+        engine = Engine(SimpleNamespace(strength=1))
+        roi = srgb(linear)
+        return roi, roi + engine.correction(roi, self.eyes)
+
+    def test_removes_added_light_in_any_exposure_and_white_balance(self):
+        area = np.s_[66:82, 63:97]
+        for gain in (0.3, 1, 1.5):
+            for tint in ((1, 1, 1), (1.3, 1, 0.8), (0.7, 1, 1.15)):
+                with self.subTest(gain=gain, tint=tint):
+                    scale = gain * np.float32(tint)
+                    clean = srgb(self.skin * scale)[area].astype(float)
+                    before, after = self.fix((self.skin + self.glare) * scale)
+                    error = np.abs(before[area] - clean).mean()
+                    self.assertLess(np.abs(after[area] - clean).mean(), error * 0.3)
+
+    def test_leaves_clean_skin_and_neutral_frames_alone(self):
+        before, after = self.fix(self.skin)
+        self.assertLess(np.abs(after - before).max(), 2)
+        rim = self.skin.astype(np.float32).copy()
+        cv.ellipse(rim, (82, 61), (46, 38), 0, 0, 360, (0.6, 0.6, 0.6), 3)
+        before, after = self.fix(rim)
+        ring = np.all(rim > 0.59, axis=2)
+        self.assertLess(np.abs(after - before)[ring].mean(), 6)
+
+
+if __name__ == "__main__":
+    unittest.main()
