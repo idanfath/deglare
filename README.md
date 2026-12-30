@@ -71,6 +71,8 @@ Inspection zoom and the divider only affect your monitor. The virtual camera rec
 
 Use `--basic` for a simple preview window. It is also the fallback when PySide6 is absent. File processing, terminal samples and `--virtual --no-preview` do not load PySide6.
 
+**Noisy webcams:** Deglare may not suit a webcam with a lot of noise, which is common in dim rooms. The lenses can flicker and faint reflection shapes can remain. More light on your face helps. Clean footage, such as a phone recording, gives better results.
+
 ## Samples
 
 Choose **Video** and press **P** for one frame or **V** for a looping clip. Enter a start time in seconds, `MM:SS` or `HH:MM:SS.sss`. Clips default to five seconds in the menu and can be up to 30 seconds long.
