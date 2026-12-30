@@ -56,6 +56,11 @@ def parser():
     ]:
         q = sub.add_parser(mode, help=desc)
         if mode == "live":
+            q.add_argument(
+                "--basic",
+                action="store_true",
+                help="Use the lightweight OpenCV preview",
+            )
             q.add_argument("--device", default="0", help="Camera number or /dev/videoN")
             q.add_argument(
                 "--virtual", action="store_true", help="Send frames to v4l2loopback"

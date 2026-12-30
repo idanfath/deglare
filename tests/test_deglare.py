@@ -63,7 +63,17 @@ class DeglareTests(unittest.TestCase):
             patch.dict("os.environ", {"DISPLAY": ":99"}),
         ):
             run(
-                ["live", "--device", "2", "--strength", "0", "--fps", "30", "--compare"]
+                [
+                    "live",
+                    "--basic",
+                    "--device",
+                    "2",
+                    "--strength",
+                    "0",
+                    "--fps",
+                    "30",
+                    "--compare",
+                ]
             )
         cam.release.assert_called_once()
         self.assertEqual(show.call_args.args[0].shape, (90, 320, 3))
@@ -154,6 +164,56 @@ class DeglareTests(unittest.TestCase):
         args = arguments(panel, sampling=True)
         self.assertNotIn("full.mp4", args)
         self.assertNotIn("--preview", args)
+
+    def test_mouse(self):
+        from prompt_toolkit.application import create_app_session
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output import DummyOutput
+
+        from deglare.ui import screen
+
+        def find(panel, text):
+            lines = "".join(t for _, t in panel.draw(80, 40)).split("\n")
+            y = next(i for i, line in enumerate(lines) if text in line)
+            return lines[y].index(text), y
+
+        def play(panel, *events, key="q"):
+            codes = "".join(
+                f"\033[<{button};{x + 1};{y + 1}{end}" for button, x, y, end in events
+            )
+            with (
+                create_pipe_input() as pipe,
+                create_app_session(input=pipe, output=DummyOutput()),
+                patch("shutil.get_terminal_size", return_value=(80, 40)),
+            ):
+                pipe.send_text(codes + key)
+                return screen(panel)
+
+        def click(x, y):
+            return (0, x, y, "M"), (0, x, y, "m")
+
+        panel = Panel({}, "mono")
+        self.assertEqual(play(panel, *click(*find(panel, "F5 Start"))), "run")
+        self.assertEqual(play(panel, *click(*find(panel, "p Frame"))), "frame")
+        self.assertEqual(play(panel, *click(*find(panel, "Mono"))), "theme")
+        self.assertEqual(play(panel, *click(*find(panel, "Choose a file"))), "video")
+        # Empty space must not reach the neighbouring Quit or Start controls.
+        x, y = find(panel, "q Quit")
+        for spot in ((x, 39), (79, y), (2, 0)):
+            self.assertEqual(play(panel, *click(*spot), key="p"), "frame")
+        play(panel, *click(*find(panel, "Balanced")))
+        self.assertEqual(panel.values["preset"], "quality")
+        play(panel, *click(*find(panel, "Side by side")))
+        self.assertFalse(panel.values["compare"])
+        self.assertEqual(panel.rows()[panel.cursor][0], "compare")
+        x, y = find(panel, "━")
+        play(panel, (0, x, y, "M"), (32, x + 40, y + 3, "M"), (0, x + 40, y + 3, "m"))
+        self.assertEqual(panel.values["strength"], 100)
+        play(panel, *click(x, y))
+        self.assertEqual(panel.values["strength"], 0)
+        panel.cursor = 0
+        play(panel, (65, 10, 10, "M"), (65, 10, 10, "M"), (64, 10, 10, "M"))
+        self.assertEqual(panel.cursor, 1)
 
     def test_sample_time_and_bounds(self):
         import argparse

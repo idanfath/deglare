@@ -1,6 +1,6 @@
 [project]
 name = "deglare"
-version = "0.2.1"
+version = "0.3.0"
 description = "Local glasses reflection reduction for photos, video and Linux cameras"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -10,3 +10,6 @@ deglare = "deglare.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials>=6.8,<7"]

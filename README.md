@@ -13,6 +13,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#commands">Commands</a> ·
+  <a href="#webcam-monitor">Webcam</a> ·
   <a href="#samples">Samples</a> ·
   <a href="#terminal-controls">Controls</a> ·
   <a href="#performance">Performance</a> ·
@@ -29,11 +30,11 @@
 From the project directory, run these commands with [uv](https://docs.astral.sh/uv/) installed.
 
 ```sh
-uv tool install --python 3.12 .
+uv tool install --python 3.12 '.[gui]'
 deglare
 ```
 
-Use `uv run --python 3.12 deglare` to try the local checkout without installing the command. Python 3.11–3.13 is supported. Video needs FFmpeg and ffprobe on your PATH, with libx264 and AAC encoding. HDR input also uses zscale and tonemap. On Linux, OpenCV needs the system OpenGL and GLib runtime libraries.
+Omit `[gui]` for the smaller OpenCV-only installation. Use `uv run --python 3.12 --extra gui deglare` to try the local checkout without installing the command. Python 3.11–3.13 is supported. Video needs FFmpeg and ffprobe on your PATH, with libx264 and AAC encoding. HDR input also uses zscale and tonemap. On Linux, OpenCV needs the system OpenGL and GLib runtime libraries.
 
 ## Commands
 
@@ -51,6 +52,24 @@ deglare video interview.mov --eco --fps 15 -o review.mp4
 File commands run without a display unless you add `--preview`. Omit `-o` to save beside the input as `portrait-deglare.png` or `interview-deglare.mp4`. Existing files are protected. Choose PNG, JPEG or WebP for photos and MP4, MOV or MKV for videos. Video output uses H.264 and includes the first audio track as AAC when available.
 
 **Side by side** (`--compare`) puts the original on the left and the correction on the right. It doubles the width of the saved file or camera feed. Turn it off for a single corrected image. Try `--strength 0.5` if skin below the eyes looks too smooth.
+
+## Webcam monitor
+
+Run `deglare live --device 0` or select **Webcam** and press **F5**. The native monitor opens in **Split** view. Drag the divider across your glasses to compare the original on the left with the corrected feed on the right. Choose a different camera at the top. Use the slider to adjust correction or the reset button to return to 85%.
+
+| Key | Action |
+| --- | --- |
+| B | Cycle Original, Split and Corrected |
+| Z | Inspect lenses while a face is tracked, or return to full frame |
+| M | Mirror the camera feed |
+| F | Toggle fullscreen |
+| S | Save a full-resolution corrected PNG in your Pictures/Deglare folder |
+| Esc | Leave fullscreen, then close the monitor |
+| Q | Close the monitor and release the camera |
+
+Inspection zoom and the divider only affect your monitor. The virtual camera receives the corrected feed with your current mirror and strength settings. Starting with `--compare` adds **Pair** view and sends both images to the virtual camera. Snapshots always save the entire corrected frame without controls.
+
+Use `--basic` for a simple preview window. It is also the fallback when PySide6 is absent. File processing, terminal samples and `--virtual --no-preview` do not load PySide6.
 
 ## Samples
 
@@ -91,7 +110,9 @@ Run `deglare`, choose a source, select a camera or enter a file path, then press
 | r | Refresh cameras |
 | t | Cycle Mono, Amber and Mint |
 | q or Esc | Close the preview or exit the menu |
-| Ctrl+C | Stop processing |
+| Ctrl+C | Stop processing or close the webcam monitor |
+
+The mouse works too. Click a label to select it, click its value to change it, or drag the correction bar. Scroll to move between settings. The theme name and the shortcuts at the bottom are clickable. Most terminals need Shift held down to select text while the menu is open.
 
 Mono is the default. Your theme is saved in `~/.config/deglare/theme` or under `$XDG_CONFIG_HOME`.
 

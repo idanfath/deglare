@@ -4,10 +4,12 @@ import sys
 from pathlib import Path
 
 from prompt_toolkit import Application, prompt
+from prompt_toolkit.application import get_app
 from prompt_toolkit.completion import PathCompleter
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Layout, Window
 from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType
 from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
@@ -65,6 +67,9 @@ class Panel:
             "virtual": False,
         }
         self.message = ""
+        self.hits = []
+        self.slider = None
+        self.dragging = False
 
     def rows(self):
         v = self.values
@@ -158,13 +163,67 @@ class Panel:
         else:
             v[key] = not v[key]
 
+    def move(self, n):
+        self.message = ""
+        self.cursor = (self.cursor + n) % len(self.rows())
+
+    def slide(self, x):
+        start, steps = self.slider
+        part = max(0, min(1, (x - start) / (steps - 1)))
+        self.values["strength"] = round(part * 20) * 5
+
+    def mouse(self, event):
+        """Handle a click and return the same actions as the key bindings."""
+        x, y = event.position.x, event.position.y
+        kind = event.event_type
+        if kind in (MouseEventType.SCROLL_UP, MouseEventType.SCROLL_DOWN):
+            self.move(-1 if kind == MouseEventType.SCROLL_UP else 1)
+            return
+        if kind == MouseEventType.MOUSE_MOVE:
+            if self.dragging and event.button == MouseButton.LEFT:
+                self.slide(x)
+            else:
+                self.dragging = False
+            return
+        if kind == MouseEventType.MOUSE_UP and self.dragging:
+            self.dragging = False
+            return
+        if event.button not in (MouseButton.LEFT, MouseButton.UNKNOWN):
+            return
+        target = next(
+            (a for row, l, r, a in self.hits if row == y and l <= x < r), None
+        )
+        if target is None:
+            return
+        if kind == MouseEventType.MOUSE_DOWN:
+            if target == "slider":
+                self.message = ""
+                self.cursor = [row[0] for row in self.rows()].index("strength")
+                self.dragging = True
+                self.slide(x)
+        elif isinstance(target, tuple):
+            self.message = ""
+            self.cursor, change = target
+            return self.change(1) if change else None
+        elif target == "edit":
+            return self.change(1)
+        elif target != "slider":
+            return target
+
     def draw(self, width, height):
+        self.hits = []
+        self.slider = None
         if width < 32 or height < 8:
             return [("class:dim", "Resize to 32×8"[: max(0, width - 1)])]
         columns = width
         width = min(columns - 2, max(76, min(104, int(columns * 0.78))))
         margin = " " * ((columns - width) // 2)
         out = []
+        hits = []
+
+        def hit(start, end, action):
+            row = sum(text == "\n" for _, text in out)
+            hits.append((row, len(margin) + start, len(margin) + end, action))
 
         def line(*parts):
             out.append(("", margin))
@@ -178,6 +237,8 @@ class Panel:
         if height >= 18 and width >= 50:
             line(("", " "))
             for idx, mark in enumerate(logo):
+                if idx == 1:
+                    hit(width - 9, width, "theme")
                 label = ["", "Deglare", "Reduce glare on glasses", ""][idx]
                 line(
                     ("accent", "   " + mark + "    "),
@@ -195,15 +256,20 @@ class Panel:
             active = self.cursor == i
             role = "sel" if active else ""
             left = 20 if width >= 52 else 18
+            hit(0, left, (i, False))
             if k == "strength" and width >= 48:
                 steps = min(20, width - left - 10)
                 filled = round(self.values[k] * steps / 100)
+                hit(left, left + steps, "slider")
+                self.slider = len(margin) + left, steps
                 val = (
                     ("▮" if self.theme == "amber" else "━") * filled
                     + "·" * (steps - filled)
                     + "  "
                     + val
                 )
+            else:
+                hit(left, width, (i, True))
             line(
                 (role, (" › " if active else "   ") + fit(label, left - 3)),
                 (
@@ -242,17 +308,45 @@ class Panel:
         line(("dim", fit("  " + hint, width)))
         if height >= 18:
             line(("", " "))
-        sample_keys = "   p Frame   v Clip" if self.mode == "video" else ""
-        controls = "  F5 Start" + sample_keys + "   Enter Edit   t Theme   q Quit"
-        if len(controls) > width:
-            controls = (
-                " F5 Start" + ("  p Frame  v Clip" if sample_keys else "") + "  q Quit"
-            )
-        if len(controls) > width:
-            controls = " F5 Start  p/v Sample  q Quit"
-        line(("accent", controls[:width]))
+        video = self.mode == "video"
+        start = ("F5 Start", "run")
+        frame, clip = ("p Frame", "frame"), ("v Clip", "clip")
+        sample = [frame, clip] if video else []
+        end = ("q Quit", "quit")
+        for gap, controls in [
+            (3, [start, *sample, ("Enter Edit", "edit"), ("t Theme", "theme"), end]),
+            (2, [start, *sample, end]),
+            (2, [start, *([("p/v Sample", None)] if video else []), end]),
+        ]:
+            text = "  "
+            zones = []
+            for label, action in controls:
+                zones.append((len(text), len(text) + len(label), action))
+                text += label + " " * gap
+            if len(text.rstrip()) <= width:
+                break
+        for left, right, action in zones:
+            hit(left, right, action)
+        line(("accent", text[:width].ljust(width)))
         padding = max(0, (height - sum(text == "\n" for _, text in out)) // 2)
-        return [("", "\n" * padding)] + out[:-1]
+        self.hits = [(row + padding, *rest) for row, *rest in hits]
+        # The final empty line keeps clicks below the menu off the last controls.
+        return [("", "\n" * padding)] + out
+
+
+class Menu(FormattedTextControl):
+    def __init__(self, panel):
+        super().__init__(
+            lambda: panel.draw(*shutil.get_terminal_size()),
+            focusable=True,
+            show_cursor=False,
+        )
+        self.panel = panel
+
+    def mouse_handler(self, mouse_event):
+        result = self.panel.mouse(mouse_event)
+        if result:
+            get_app().exit(result=result)
 
 
 def screen(panel):
@@ -265,12 +359,8 @@ def screen(panel):
             if result:
                 e.app.exit(result=result)
 
-    def move(n):
-        panel.message = ""
-        panel.cursor = (panel.cursor + n) % len(panel.rows())
-
     for key, n in [("up", -1), ("down", 1), ("s-tab", -1), ("tab", 1)]:
-        bind(key, lambda n=n: move(n))
+        bind(key, lambda n=n: panel.move(n))
     for key, n in [("left", -1), ("right", 1), ("enter", 1), (" ", 1)]:
         bind(key, lambda n=n: panel.change(n))
     for k in ("q", "c-c", "escape"):
@@ -292,16 +382,12 @@ def screen(panel):
             "focus": "bg:" + hi + " " + fg + " bold",
         }
     )
-    ctrl = FormattedTextControl(
-        lambda: panel.draw(*shutil.get_terminal_size()),
-        focusable=True,
-        show_cursor=False,
-    )
     return Application(
-        layout=Layout(Window(ctrl, always_hide_cursor=True)),
+        layout=Layout(Window(Menu(panel), always_hide_cursor=True)),
         style=style,
         key_bindings=keys,
         full_screen=True,
+        mouse_support=True,
         color_depth=ColorDepth.TRUE_COLOR,
     ).run()
 

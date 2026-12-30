@@ -25,29 +25,54 @@ def devices():
     return result
 
 
-def live(opts, engine, transform, show):
-    import cv2 as cv
-
-    key = str(opts.device).removeprefix("/dev/video")
+def camera_id(device):
+    key = str(device).removeprefix("/dev/video")
     if not key.isdigit():
         raise ValueError("Use a device number from deglare list")
-    if opts.no_preview and not opts.virtual:
-        raise ValueError("--no-preview requires --virtual")
     if not Path("/dev/video" + key).exists():
         raise ValueError("Camera not found. Run deglare list.")
+    return int(key)
+
+
+def open_camera(stack, device, opts):
+    import cv2 as cv
+
+    cam = cv.VideoCapture(camera_id(device), cv.CAP_V4L2)
+    stack.callback(cam.release)
+    if not cam.isOpened():
+        raise RuntimeError(
+            "Camera unavailable. Check permissions or close other camera apps."
+        )
+    if opts.resolution:
+        cam.set(cv.CAP_PROP_FRAME_WIDTH, opts.resolution[0])
+        cam.set(cv.CAP_PROP_FRAME_HEIGHT, opts.resolution[1])
+    if opts.fps:
+        cam.set(cv.CAP_PROP_FPS, opts.fps)
+    return cam, opts.fps or cam.get(cv.CAP_PROP_FPS) or 30
+
+
+def virtual_output(stack, output, fps):
+    import pyvirtualcam
+
+    h, w = output.shape[:2]
+    sink = stack.enter_context(
+        pyvirtualcam.Camera(
+            width=w,
+            height=h,
+            fps=fps,
+            fmt=pyvirtualcam.PixelFormat.BGR,
+            backend="v4l2loopback",
+        )
+    )
+    print("Virtual camera:", sink.device, flush=True)
+    return sink
+
+
+def live(opts, engine, transform, show):
+    if opts.no_preview and not opts.virtual:
+        raise ValueError("--no-preview requires --virtual")
     with ExitStack() as stack:
-        cam = cv.VideoCapture(int(key), cv.CAP_V4L2)
-        stack.callback(cam.release)
-        if not cam.isOpened():
-            raise RuntimeError(
-                "Camera unavailable. Check permissions or close other camera apps."
-            )
-        if opts.resolution:
-            cam.set(cv.CAP_PROP_FRAME_WIDTH, opts.resolution[0])
-            cam.set(cv.CAP_PROP_FRAME_HEIGHT, opts.resolution[1])
-        if opts.fps:
-            cam.set(cv.CAP_PROP_FPS, opts.fps)
-        fps = opts.fps or cam.get(cv.CAP_PROP_FPS) or 30
+        cam, fps = open_camera(stack, opts.device, opts)
         start = time.monotonic()
         count = 0
         sink = None
@@ -57,21 +82,9 @@ def live(opts, engine, transform, show):
                 raise RuntimeError("Camera stopped delivering frames")
             now = time.monotonic() - start
             output = transform(frame, opts, engine, now)
-            h, w = output.shape[:2]
             if opts.virtual:
-                import pyvirtualcam
-
                 if sink is None:
-                    sink = stack.enter_context(
-                        pyvirtualcam.Camera(
-                            width=w,
-                            height=h,
-                            fps=fps,
-                            fmt=pyvirtualcam.PixelFormat.BGR,
-                            backend="v4l2loopback",
-                        )
-                    )
-                    print("Virtual camera:", sink.device)
+                    sink = virtual_output(stack, output, fps)
                 sink.send(output)
             count += 1
             if not opts.no_preview and not show(output):

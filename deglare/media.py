@@ -13,7 +13,7 @@ import numpy as np
 from .engine import Engine
 
 
-def transform(frame, o, engine, clock):
+def prepare(frame, o):
     if o.resolution and o.resolution != frame.shape[1::-1]:
         w, h = o.resolution
         scale = min(w / frame.shape[1], h / frame.shape[0])
@@ -29,6 +29,11 @@ def transform(frame, o, engine, clock):
         frame[y : y + image.shape[0], x : x + image.shape[1]] = image
     if o.mirror:
         frame = cv.flip(frame, 1)
+    return frame
+
+
+def transform(frame, o, engine, clock):
+    frame = prepare(frame, o)
     original = frame.copy() if o.compare else None
     result = engine.apply(frame, clock)
     return np.hstack((original, result)) if o.compare else result
@@ -216,6 +221,13 @@ def process(o):
     preview = not o.no_preview if o.mode == "live" else o.preview
     if preview and not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")):
         raise RuntimeError("Preview requires a display")
+    if o.mode == "live" and preview and not o.basic:
+        from importlib.util import find_spec
+
+        if find_spec("PySide6") is not None:
+            from .gui import launch
+
+            return launch(o)
     if o.mode != "live":
         o.input = o.input.expanduser().resolve()
         if not o.input.is_file():
