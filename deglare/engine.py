@@ -203,6 +203,10 @@ class Engine:
         for i, (eye, lens) in enumerate(zip(eyes, lenses)):
             added, self.memory[i] = reflection(base, eye, lens, self.memory[i])
             out -= added
+        # Return most of the original grain after correction, so that the lenses
+        # match the skin around them without the correction amplifying it.
+        grain = np.clip((light + 0.004) / (base + 0.004), 0.5, 2)
+        out *= 0.3 + 0.7 * grain
         return np.maximum(out, 0) ** (1 / 2.2) * 255 - roi
 
     def apply(self, frame, clock):

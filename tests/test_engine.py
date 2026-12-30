@@ -65,7 +65,7 @@ class CorrectionTest(unittest.TestCase):
         change = (after - before)[:, eyes].mean(axis=2)
         self.assertLess((change - change.mean(axis=0) < -10).mean(), 0.002)
 
-    def test_calms_noise_but_follows_movement(self):
+    def test_matches_noise_and_follows_movement(self):
         rng = np.random.default_rng(7)
         scene = (self.skin + self.glare) * 0.5
         engine = Engine(SimpleNamespace(strength=1))
@@ -83,9 +83,10 @@ class CorrectionTest(unittest.TestCase):
             after.append(fixed)
         lens = np.s_[15:, 40:90, 50:115]
         raw = np.abs(np.diff(np.stack(before)[lens], axis=0)).mean()
-        self.assertLess(
-            np.abs(np.diff(np.stack(after)[lens], axis=0)).mean(), raw * 0.6
-        )
+        fixed = np.abs(np.diff(np.stack(after)[lens], axis=0)).mean()
+        # Smoother lenses stand out from the skin, noisier ones flicker.
+        self.assertGreater(fixed, raw * 0.6)
+        self.assertLess(fixed, raw * 1.02)
         # A sudden bright object must appear in the same frame.
         scene[45:75, 60:100] = 0.6
         raw, fixed = frame(scene)
