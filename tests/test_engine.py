@@ -65,6 +65,13 @@ class CorrectionTest(unittest.TestCase):
         change = (after - before)[:, eyes].mean(axis=2)
         self.assertLess((change - change.mean(axis=0) < -10).mean(), 0.002)
 
+    def test_keeps_white_haze_on_the_lens(self):
+        haze = self.skin.astype(np.float32).copy()
+        haze[20:100, 40:125] = haze[20:100, 40:125] * 0.8 + 0.08
+        haze[70:80, 60:80] += 0.3
+        before, after = self.fix(haze)
+        self.assertLess(np.abs(after - before).max(), 3)
+
     def test_leaves_clean_skin_and_neutral_frames_alone(self):
         before, after = self.fix(self.skin)
         self.assertLess(np.abs(after - before).max(), 2)

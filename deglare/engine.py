@@ -31,12 +31,7 @@ def blur(a, s):
 
 Y, X = np.mgrid[:130, :280].astype("float32")
 LINEAR = (np.arange(256, dtype=np.float32) / 255) ** 2.2
-RIDGE = cv.getStructuringElement(cv.MORPH_ELLIPSE, (13, 13))
-# Outer and inner corners, lid midpoints, then the rest of each eyelid contour.
-EYES = (
-    (33, 133, 145, 159, 7, 163, 144, 153, 154, 155, 173, 157, 158, 160, 161, 246),
-    (362, 263, 374, 386, 382, 381, 380, 373, 390, 249, 466, 388, 387, 385, 384, 398),
-)
+EYES = ((33, 133, 145, 159), (362, 263, 374, 386))
 
 
 def guided(guide, a, noise):
@@ -48,126 +43,79 @@ def guided(guide, a, noise):
     return cv.blur(slope, size) * guide + cv.blur(ma - slope * mg, size)
 
 
-def calibrate(soft, base, skin):
-    """Measure skin and reflection colours in one lens.
+def excess(b, g, r, skin):
+    """Green beyond any mix of skin and white. Haze, frames and eyes give zero."""
+    kb, kg = skin
+    return g - kg * r - (1 - kg) / (1 - kb) * (b - kb * r)
 
-    Returns blue/red and green/red of the skin, then two weights which predict
-    the red part of a reflection from its excess green and blue.
+
+def reflection(light, eye, previous):
+    """Estimate the coloured light added by one lens.
+
+    Also returns the measured colours for the next frame.
     """
-    b, g, r = cv.split(soft)
-    lit = skin & (r > 0.25)
-    if np.count_nonzero(lit) < 200:
-        return None
-    # Skin behind a lens is a little less red than the bare cheek below it.
-    kg = np.clip(np.quantile(g[lit] / r[lit], 0.25), base[1], base[1] * 1.22)
-    clean = lit & (g < r * kg * 1.08)
-    kb = base[0]
-    if np.count_nonzero(clean) > 50:
-        kb = np.clip(np.median(b[clean] / r[clean]), base[0] * 0.9, base[0] * 1.5)
-    # Skin changes slowly, so sharp steps in excess green are reflections.
-    steps = [
-        np.concatenate([cv.Sobel(z, -1, 1, 0)[skin], cv.Sobel(z, -1, 0, 1)[skin]])
-        for z in (g - kg * r, b - kb * r, r)
-    ]
-    a = np.stack(steps[:2], 1)
-    weighted = a * np.abs(a[:, :1])
-    ridge = np.eye(2) * len(a) * 2e-4
-    prior = [0.85 / (1 - 0.85 * min(kg, 0.8)), 0]
-    weights = np.linalg.solve(
-        weighted.T @ a + ridge, weighted.T @ steps[2] + ridge @ prior
-    )
-    return np.float32([kb, kg, *weights])
-
-
-def reflection(light, eye, memory):
-    """Estimate the light added by one lens.
-
-    Also returns the measured colours and eye correction for the next frame.
-    """
-    previous, eased = memory
     cx, cy = eye[:2].mean(axis=0)
     x, y = X - cx, Y - cy
     lens = sat((1 - (x / 54) ** 4 - ((y - 10) / 45) ** 4) * 4)
     top, left = max(0, int(cy) + 58), max(0, int(cx) - 24)
     cheek = light[top : top + 16, left : max(0, int(cx) + 24)]
     if cheek.shape[0] < 6 or not cheek.shape[1]:
-        return 0, memory
+        return 0, previous
     tone = np.median(cheek.reshape(-1, 3), axis=0) + 1e-3
     f = light / tone[2]
-    base = tone / tone[2]
+    skin = np.minimum(tone[:2] / tone[2], 0.85)
+
     soft = blur(f, 1.2)
     b, g, r = cv.split(soft)
+    green = excess(b, g, r, skin)
+    inside = lens > 0.6
+    # Lens coatings can shift the clean colour slightly away from green.
+    offset = np.clip(np.quantile(green[inside] / (r[inside] + 0.05), 0.3), -0.05, 0.02)
 
-    # Clear frames are bright neutral ridges. Green ridges are reflections.
-    rim = cv.morphologyEx(blur(f[:, :, 0], 0.7), cv.MORPH_TOPHAT, RIDGE) / base[0]
-    rim = blur(cv.dilate(sat((rim - 0.45) * 2.5), np.ones((3, 3))), 0.8)
-    rim *= 1 - sat(((g - (b + r) / 2) / (g + 1e-3) - 0.04) / 0.08)
-    hull = np.zeros(lens.shape, np.float32)
-    contour = cv.convexHull(np.round(eye).astype(np.int32))
-    cv.fillConvexPoly(hull, contour, 1.0)
-    skin = (lens > 0.6) & (rim < 0.1) & (cv.dilate(hull, np.ones((7, 7))) < 0.5)
-
-    colour = calibrate(soft, base, skin)
-    if colour is None:
-        colour = previous
-    elif previous is not None:
-        colour = previous * 0.92 + colour * 0.08
-    if colour is None:
-        return 0, (None, None)
-    kb, kg, wg, wb = colour
+    # Sharp steps in excess green are edges of a reflection and show its colour.
+    dx, dy = (
+        [cv.Sobel(z, -1, *axis)[inside] for z in (b, g, r, green)]
+        for axis in ((1, 0), (0, 1))
+    )
+    steps = [np.concatenate(pair) for pair in zip(dx, dy)]
+    weight = np.abs(steps[3]) * steps[3]
+    total = float(np.sum(weight * steps[3]))
+    typical = np.float32([0.3, 1, 0.9])
+    typical /= excess(*typical, skin)
+    prior = 5e-5 * len(weight)
+    colour = np.float32([np.sum(weight * z) for z in steps[:3]]) + prior * typical
+    colour = np.clip(colour / (total + prior), 0, typical * 1.6)
+    colour = np.float32([*skin, offset, *colour])
+    if previous is not None:
+        colour = previous * 0.85 + colour * 0.15
+    skin, offset, colour = colour[:2], colour[2], colour[3:]
 
     # Video stores colour at half resolution. Follow the sharper brightness.
     luma = f @ np.float32([0.07, 0.72, 0.21])
     grain = luma - blur(luma, 1.5)
     noise = 2e-4 + 3 * float(np.var(grain[top : top + 16, left : left + 48]))
     b, g, r = (guided(luma, z, noise) for z in cv.split(f))
+    amount = excess(b, g, r, skin) - offset * r
     sb, sg, sr = cv.split(blur(f, 2))
-    green, blue = g - kg * r, b - kb * r
-    green = np.maximum(green, 0)
-    red = np.clip(wg * green + wb * blue, 0.5 * green, 2.5 * green)
-    # Limit all channels together, otherwise dark green patches are left behind.
-    red = np.minimum(red, 0.6 * r)
-    # Blue may go below zero to undo colour bleeding at the edges.
-    out = cv.merge([blue + kb * red, green + kg * red, red])
-    # Shaded skin above the eye is naturally less red.
-    floor = 0.05 + 0.12 * sat((-8 - y) / 10)
-    gate = sat((sg - kg * sr - floor * sr) / 0.05)
-    # Reflections add light, so shadows around the eye cannot be one.
-    gate *= sat((sr + sg - 0.2) / 0.2)
-    out *= gate[:, :, None]
-
-    # Eye whites and irises are close to neutral instead of skin coloured. Where
-    # the eye is yellower than skin, lids and lashes still follow the skin model.
-    # Dark pixels are mostly noise, so decide from a smooth copy, fade out in the
-    # shadows and never remove much brightness.
-    cast = np.maximum(sg - np.minimum(sb, sr) * 1.06, 0)
-    green = sat((sg / (sr + 0.02) - 0.82) / 0.2) * sat(
-        (cast / (sg + 0.04) - 0.05) / 0.2
-    )
-    yellow = sat((kb / kg - sb / (sg + 0.02)) / 0.2) * (1 - green)
-    grey = np.maximum(np.minimum(sb, sr) - cast * 0.3, sg * 0.5)
-    eyeball = (cv.merge([sb, sg, sr]) - grey[:, :, None]) * green[:, :, None]
-    eyeball += blur(out, 1.5) * yellow[:, :, None]
-    # Average small changes between frames, since the region is aligned to the eyes.
-    # Larger ones are blinks or moving reflections and apply at once.
-    if eased is not None:
-        delta = eyeball - eased
-        change = np.abs(delta[:, :, 1])
-        eyeball = eased + delta * (0.25 + 0.75 * sat(change / 0.1 - 1))[:, :, None]
-    aperture = blur(hull, 1.0)[:, :, None]
-    out += (eyeball - out) * aperture
-
-    limit = 0.95 - 0.35 * aperture
-    out = np.minimum(out * tone[2], light * limit)
-    out *= lens[:, :, None] * (1 - rim[:, :, None] * (1 - aperture))
-    return out, (colour, eyeball)
+    sure = excess(sb, sg, sr, skin) - offset * sr
+    amount = np.maximum(amount, 0)
+    # Lower blue and red by the reflection's colour, but never to black. A result
+    # yellower than skin still holds some of the reflection, so lower red further.
+    blue = b - np.minimum(amount * colour[0], 0.6 * b)
+    red = r - np.minimum(amount * colour[2], 0.6 * r)
+    red = np.maximum(np.minimum(red, blue / skin[0]), 0.4 * r)
+    # Then set green so that only a mix of skin and white is left.
+    rest = excess(blue, g, red, skin) - offset * red
+    added = cv.merge([b - blue, np.maximum(rest, 0), r - red])
+    gate = lens * sat((sure - 0.04 * sr - 0.01) / 0.05)
+    return added * (gate * tone[2])[:, :, None], np.float32([*skin, offset, *colour])
 
 
 class Engine:
     def __init__(self, opts):
         self.opts = opts
         self.points = None
-        self.memory = [(None, None)] * 2
+        self.memory = [None, None]
         self.next = 0
         self.detected = self.checks = 0
         self.detector = None
@@ -231,7 +179,7 @@ class Engine:
         if not self.detector:
             return frame
         if self.points is None:
-            self.memory = [(None, None)] * 2
+            self.memory = [None, None]
         if clock + 1e-7 >= self.next:
             self.points = self.locate(frame, clock)
             period = 1 / self.opts.process_fps
