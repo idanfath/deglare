@@ -1,0 +1,131 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" width="320" alt="Deglare">
+  </picture>
+</p>
+
+<p align="center">
+  Reduce screen reflections on glasses in photos, videos and webcam feeds.<br>
+  Runs locally on Linux. Use the terminal controls or call it from a script.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#samples">Samples</a> ·
+  <a href="#terminal-controls">Controls</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#virtual-camera">Virtual camera</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
+
+<p align="center">
+  <img src="assets/terminal.png" width="700" alt="Deglare in Mono with a video selected and correction set to 85 percent">
+</p>
+
+## Install
+
+From the project directory, run these commands with [uv](https://docs.astral.sh/uv/) installed.
+
+```sh
+uv tool install --python 3.12 .
+deglare
+```
+
+Use `uv run --python 3.12 deglare` to try the local checkout without installing the command. Python 3.11–3.13 is supported. Video needs FFmpeg and ffprobe on your PATH, with libx264 and AAC encoding. HDR input also uses zscale and tonemap. On Linux, OpenCV needs the system OpenGL and GLib runtime libraries.
+
+## Commands
+
+```sh
+deglare list
+deglare live --device 0 --mirror
+deglare photo portrait.jpg --compare -o check.png
+deglare video interview.mov --eco --fps 15 -o review.mp4
+```
+
+<p align="center">
+  <img src="assets/command.png" width="700" alt="Processing a clip from the shell with the Eco profile at 15 fps">
+</p>
+
+File commands run without a display unless you add `--preview`. Omit `-o` to save beside the input as `portrait-deglare.png` or `interview-deglare.mp4`. Existing files are protected. Choose PNG, JPEG or WebP for photos and MP4, MOV or MKV for videos. Video output uses H.264 and includes the first audio track as AAC when available.
+
+**Side by side** (`--compare`) puts the original on the left and the correction on the right. It doubles the width of the saved file or camera feed. Turn it off for a single corrected image. Try `--strength 0.5` if skin below the eyes looks too smooth.
+
+## Samples
+
+Choose **Video** and press **P** for one frame or **V** for a looping clip. Enter a start time in seconds, `MM:SS` or `HH:MM:SS.sss`. Clips default to five seconds in the menu and can be up to 30 seconds long.
+
+```sh
+deglare video interview.mov --sample 00:30
+deglare video interview.mov --sample 00:30 --duration 5
+deglare video interview.mov --sample 30 --duration 5 --preview
+deglare video interview.mov --sample 30 --compare -o frame.png
+deglare video interview.mov --sample 30 --duration 5 --save-sample
+```
+
+Kitty displays images inline. Other terminals use Chafa if installed, or coloured half blocks. Use `--preview` for a separate window. Playback is silent and uses an in-memory preview up to 960 × 720 per side at up to 15 fps. No preview files remain on disk.
+
+| During review | Action |
+| --- | --- |
+| B | Cycle comparison, corrected and original |
+| + or − | Adjust correction by five percentage points |
+| Space | Pause or resume |
+| ← or → | Pause and step one preview frame |
+| S | Save the sample and exit |
+| Esc or Q | Return with the selected strength |
+
+The review starts side by side. The **Side by side** setting or `--compare` determines the saved layout. **S** saves only the sampled range beside the input. **F5** in the main menu still processes the entire file. Saved clips use your output settings and include audio when available. For scripts, `--save-sample` or `-o` skips playback unless you add `--preview`.
+
+## Terminal controls
+
+Run `deglare`, choose a source, select a camera or enter a file path, then press **F5**. Open **Advanced** for tracking, output and preview settings.
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ or Tab | Move between settings |
+| ← → | Change a value |
+| Enter | Edit a path or cycle a setting |
+| Tab while editing | Complete a path |
+| F5 or Ctrl+R | Start |
+| r | Refresh cameras |
+| t | Cycle Mono, Amber and Mint |
+| q or Esc | Close the preview or exit the menu |
+| Ctrl+C | Stop processing |
+
+Mono is the default. Your theme is saved in `~/.config/deglare/theme` or under `$XDG_CONFIG_HOME`.
+
+## Performance
+
+Keep a 1080p feed while running face detection on smaller frames.
+
+```sh
+deglare live --device 0 --resolution 1920x1080 --fps 30 \
+  --process-resolution 640x360 --process-fps 15
+```
+
+| Profile | Tracking size limit | Detections per second |
+| --- | --- | ---: |
+| `--eco` | 640 × 360 | 10 |
+| `--balanced` (default) | 960 × 540 | 15 |
+| `--quality` | 1280 × 720 | 30 |
+
+Tracking flags override the profile. Deglare reuses the last eye positions between detections and corrects each output frame. Lower `--process-fps` to reduce detection work. Lower `--fps` to process fewer frames. A higher tracking rate helps when you move quickly.
+
+The default video frame rate is the source average. Output uses a constant frame rate. Changing resolution preserves aspect ratio with padding. Live capture requests the selected size and frame rate from the camera. Actual throughput depends on the camera, CPU and scene.
+
+## Virtual camera
+
+Use an available [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) output device with write access. Deglare does not install kernel modules.
+
+```sh
+deglare live --device 0 --virtual
+```
+
+Select the virtual device printed by Deglare in your call app. Keep your usual microphone selected. Add `--no-preview` to run without a local window. If the camera list is empty, check for readable capture devices under `/dev/video*` and refresh with **r**.
+
+## How it works
+
+The bundled [MediaPipe Face Landmarker](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) locates one face. OpenCV aligns a small region around both eyes, reduces yellow and green casts and blends bright patches below the eyelids with nearby skin tones. No face images are sent to a service.
+
+Reflections that hide pupil detail cannot be reliably reversed. Strong glare, tinted lenses, rapid movement or looking away can leave artifacts. The filter estimates glare from colour and brightness and can soften skin even without glasses. Check a short sample before processing a long recording.
