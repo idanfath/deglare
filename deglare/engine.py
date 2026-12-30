@@ -49,14 +49,40 @@ def excess(b, g, r, skin):
     return g - kg * r - (1 - kg) / (1 - kb) * (b - kb * r)
 
 
-def reflection(light, eye, previous):
+def lens_mask(eye):
+    cx, cy = eye[:2].mean(axis=0)
+    x, y = ((X - cx) / 54) ** 2, ((Y - cy - 10) / 45) ** 2
+    return sat((1 - x * x - y * y) * 4)
+
+
+def steady(light, average, grain):
+    """Average camera noise over recent frames, but follow real movement at once.
+
+    Grain is the usual change on the plain cheeks below the lenses, where movement
+    is hard to see. A moving head is therefore not mistaken for a noisy camera.
+    """
+    if average is None:
+        return light, None
+    small = cv.resize(
+        light - average, None, fx=0.5, fy=0.5, interpolation=cv.INTER_AREA
+    )
+    level = cv.resize(average, None, fx=0.5, fy=0.5, interpolation=cv.INTER_AREA)
+    change = np.abs(blur(small, 1)).max(axis=2) / (blur(level, 2).max(axis=2) + 0.01)
+    now = float(np.median(change[55:, 22:118]))
+    grain = (
+        now if grain is None else grain + (min(now, max(grain, 0.01) * 2) - grain) * 0.1
+    )
+    moving = sat(change / np.clip(2.5 * grain, 0.02, 0.3) - 1)
+    moving = cv.resize(cv.dilate(moving, np.ones((3, 3))), light.shape[1::-1])
+    return average + (light - average) * (0.25 + 0.75 * moving)[:, :, None], grain
+
+
+def reflection(light, eye, lens, previous):
     """Estimate the coloured light added by one lens.
 
     Also returns the measured colours for the next frame.
     """
     cx, cy = eye[:2].mean(axis=0)
-    x, y = X - cx, Y - cy
-    lens = sat((1 - (x / 54) ** 4 - ((y - 10) / 45) ** 4) * 4)
     top, left = max(0, int(cy) + 58), max(0, int(cx) - 24)
     cheek = light[top : top + 16, left : max(0, int(cx) + 24)]
     if cheek.shape[0] < 6 or not cheek.shape[1]:
@@ -116,6 +142,7 @@ class Engine:
         self.opts = opts
         self.points = None
         self.memory = [None, None]
+        self.average = self.grain = None
         self.next = 0
         self.detected = self.checks = 0
         self.detector = None
@@ -169,9 +196,12 @@ class Engine:
 
     def correction(self, roi, eyes):
         light = LINEAR[roi]
-        out = light.copy()
-        for i, eye in enumerate(eyes):
-            added, self.memory[i] = reflection(light, eye, self.memory[i])
+        self.average, self.grain = steady(light, self.average, self.grain)
+        lenses = [lens_mask(eye) for eye in eyes]
+        out = light + (self.average - light) * np.maximum(*lenses)[:, :, None]
+        base = out.copy()
+        for i, (eye, lens) in enumerate(zip(eyes, lenses)):
+            added, self.memory[i] = reflection(base, eye, lens, self.memory[i])
             out -= added
         return np.maximum(out, 0) ** (1 / 2.2) * 255 - roi
 
@@ -180,6 +210,7 @@ class Engine:
             return frame
         if self.points is None:
             self.memory = [None, None]
+            self.average = self.grain = None
         if clock + 1e-7 >= self.next:
             self.points = self.locate(frame, clock)
             period = 1 / self.opts.process_fps

@@ -65,6 +65,33 @@ class CorrectionTest(unittest.TestCase):
         change = (after - before)[:, eyes].mean(axis=2)
         self.assertLess((change - change.mean(axis=0) < -10).mean(), 0.002)
 
+    def test_calms_noise_but_follows_movement(self):
+        rng = np.random.default_rng(7)
+        scene = (self.skin + self.glare) * 0.5
+        engine = Engine(SimpleNamespace(strength=1))
+        before, after = [], []
+
+        def frame(linear):
+            grain = rng.normal(0, 5, (33, 70, 3)).astype(np.float32)
+            noise = cv.resize(grain, (280, 130), interpolation=cv.INTER_CUBIC)
+            roi = np.clip(srgb(linear) + noise, 0, 255).astype(np.uint8)
+            return roi.astype(np.float32), roi + engine.correction(roi, self.eyes)
+
+        for _ in range(40):
+            raw, fixed = frame(scene)
+            before.append(raw)
+            after.append(fixed)
+        lens = np.s_[15:, 40:90, 50:115]
+        raw = np.abs(np.diff(np.stack(before)[lens], axis=0)).mean()
+        self.assertLess(
+            np.abs(np.diff(np.stack(after)[lens], axis=0)).mean(), raw * 0.6
+        )
+        # A sudden bright object must appear in the same frame.
+        scene[45:75, 60:100] = 0.6
+        raw, fixed = frame(scene)
+        inner = np.s_[50:70, 66:94]
+        self.assertLess(np.abs(fixed[inner] - raw[inner]).mean(), 6)
+
     def test_keeps_white_haze_on_the_lens(self):
         haze = self.skin.astype(np.float32).copy()
         haze[20:100, 40:125] = haze[20:100, 40:125] * 0.8 + 0.08
