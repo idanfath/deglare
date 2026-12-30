@@ -39,12 +39,12 @@ EYES = (
 )
 
 
-def guided(guide, a):
-    """Smooth a while following the edges in guide."""
+def guided(guide, a, noise):
+    """Smooth a while following edges in guide which stand out from the noise."""
     size = (5, 5)
     mg, ma = cv.blur(guide, size), cv.blur(a, size)
     slope = cv.blur(guide * a, size) - mg * ma
-    slope /= cv.blur(guide * guide, size) - mg * mg + 2e-4
+    slope /= cv.blur(guide * guide, size) - mg * mg + noise
     return cv.blur(slope, size) * guide + cv.blur(ma - slope * mg, size)
 
 
@@ -79,15 +79,19 @@ def calibrate(soft, base, skin):
     return np.float32([kb, kg, *weights])
 
 
-def reflection(light, eye, previous):
-    """Estimate the light added by one lens, plus the colours used to find it."""
+def reflection(light, eye, memory):
+    """Estimate the light added by one lens.
+
+    Also returns the measured colours and eye correction for the next frame.
+    """
+    previous, eased = memory
     cx, cy = eye[:2].mean(axis=0)
     x, y = X - cx, Y - cy
     lens = sat((1 - (x / 54) ** 4 - ((y - 10) / 45) ** 4) * 4)
     top, left = max(0, int(cy) + 58), max(0, int(cx) - 24)
     cheek = light[top : top + 16, left : max(0, int(cx) + 24)]
     if cheek.shape[0] < 6 or not cheek.shape[1]:
-        return 0, previous
+        return 0, memory
     tone = np.median(cheek.reshape(-1, 3), axis=0) + 1e-3
     f = light / tone[2]
     base = tone / tone[2]
@@ -107,44 +111,63 @@ def reflection(light, eye, previous):
     if colour is None:
         colour = previous
     elif previous is not None:
-        colour = previous * 0.85 + colour * 0.15
+        colour = previous * 0.92 + colour * 0.08
     if colour is None:
-        return 0, None
+        return 0, (None, None)
     kb, kg, wg, wb = colour
 
     # Video stores colour at half resolution. Follow the sharper brightness.
     luma = f @ np.float32([0.07, 0.72, 0.21])
-    b, g, r = (guided(luma, z) for z in cv.split(f))
+    grain = luma - blur(luma, 1.5)
+    noise = 2e-4 + 3 * float(np.var(grain[top : top + 16, left : left + 48]))
+    b, g, r = (guided(luma, z, noise) for z in cv.split(f))
+    sb, sg, sr = cv.split(blur(f, 2))
     green, blue = g - kg * r, b - kb * r
     green = np.maximum(green, 0)
     red = np.clip(wg * green + wb * blue, 0.5 * green, 2.5 * green)
+    # Limit all channels together, otherwise dark green patches are left behind.
+    red = np.minimum(red, 0.6 * r)
     # Blue may go below zero to undo colour bleeding at the edges.
     out = cv.merge([blue + kb * red, green + kg * red, red])
     # Shaded skin above the eye is naturally less red.
     floor = 0.05 + 0.12 * sat((-8 - y) / 10)
-    out *= sat((green - floor * r) / 0.05)[:, :, None]
+    gate = sat((sg - kg * sr - floor * sr) / 0.05)
+    # Reflections add light, so shadows around the eye cannot be one.
+    gate *= sat((sr + sg - 0.2) / 0.2)
+    out *= gate[:, :, None]
 
     # Eye whites and irises are close to neutral instead of skin coloured. Where
     # the eye is yellower than skin, lids and lashes still follow the skin model.
-    grey = np.minimum(b, r)
-    cast = np.maximum(g - grey * 1.06, 0)
-    green = sat((g / (r + 1e-3) - 0.82) / 0.1) * sat((cast / (g + 0.01) - 0.05) / 0.1)
-    yellow = sat((kb / kg - b / (g + 1e-3)) / 0.1) * (1 - green)
-    grey = np.maximum(grey - cast * 0.5, g * 0.3)
-    eyeball = (cv.merge([b, g, r]) - grey[:, :, None]) * green[:, :, None]
-    eyeball += out * yellow[:, :, None]
+    # Dark pixels are mostly noise, so decide from a smooth copy, fade out in the
+    # shadows and never remove much brightness.
+    cast = np.maximum(sg - np.minimum(sb, sr) * 1.06, 0)
+    green = sat((sg / (sr + 0.02) - 0.82) / 0.2) * sat(
+        (cast / (sg + 0.04) - 0.05) / 0.2
+    )
+    yellow = sat((kb / kg - sb / (sg + 0.02)) / 0.2) * (1 - green)
+    grey = np.maximum(np.minimum(sb, sr) - cast * 0.3, sg * 0.5)
+    eyeball = (cv.merge([sb, sg, sr]) - grey[:, :, None]) * green[:, :, None]
+    eyeball += blur(out, 1.5) * yellow[:, :, None]
+    # Average small changes between frames, since the region is aligned to the eyes.
+    # Larger ones are blinks or moving reflections and apply at once.
+    if eased is not None:
+        delta = eyeball - eased
+        change = np.abs(delta[:, :, 1])
+        eyeball = eased + delta * (0.25 + 0.75 * sat(change / 0.1 - 1))[:, :, None]
     aperture = blur(hull, 1.0)[:, :, None]
     out += (eyeball - out) * aperture
 
-    out = np.minimum(out * tone[2], light * 0.85)
-    return out * (lens[:, :, None] * (1 - rim[:, :, None] * (1 - aperture))), colour
+    limit = 0.95 - 0.35 * aperture
+    out = np.minimum(out * tone[2], light * limit)
+    out *= lens[:, :, None] * (1 - rim[:, :, None] * (1 - aperture))
+    return out, (colour, eyeball)
 
 
 class Engine:
     def __init__(self, opts):
         self.opts = opts
         self.points = None
-        self.colours = [None, None]
+        self.memory = [(None, None)] * 2
         self.next = 0
         self.detected = self.checks = 0
         self.detector = None
@@ -200,7 +223,7 @@ class Engine:
         light = LINEAR[roi]
         out = light.copy()
         for i, eye in enumerate(eyes):
-            added, self.colours[i] = reflection(light, eye, self.colours[i])
+            added, self.memory[i] = reflection(light, eye, self.memory[i])
             out -= added
         return np.maximum(out, 0) ** (1 / 2.2) * 255 - roi
 
@@ -208,7 +231,7 @@ class Engine:
         if not self.detector:
             return frame
         if self.points is None:
-            self.colours = [None, None]
+            self.memory = [(None, None)] * 2
         if clock + 1e-7 >= self.next:
             self.points = self.locate(frame, clock)
             period = 1 / self.opts.process_fps

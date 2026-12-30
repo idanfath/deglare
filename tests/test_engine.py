@@ -43,6 +43,28 @@ class CorrectionTest(unittest.TestCase):
                     error = np.abs(before[area] - clean).mean()
                     self.assertLess(np.abs(after[area] - clean).mean(), error * 0.3)
 
+    def test_camera_noise_does_not_flicker(self):
+        rng = np.random.default_rng(4)
+        scene = (self.skin + self.glare).astype(np.float32)
+        aperture = np.zeros(scene.shape[:2], np.uint8)
+        for points in self.eyes:
+            cv.fillConvexPoly(aperture, cv.convexHull(points.astype(np.int32)), 1)
+        scene[aperture > 0] = [0.05, 0.07, 0.06]
+        engine = Engine(SimpleNamespace(strength=1))
+        before, after = [], []
+        for _ in range(30):
+            grain = rng.normal(0, 6, (33, 70, 3)).astype(np.float32)
+            noise = cv.resize(grain, (280, 130), interpolation=cv.INTER_CUBIC)
+            roi = np.clip(srgb(scene * 0.4) + noise, 0, 255).astype(np.uint8)
+            before.append(roi.astype(np.float32))
+            after.append(roi + engine.correction(roi, self.eyes))
+        before, after = np.stack(before)[8:], np.stack(after)[8:]
+        eyes = aperture > 0
+        raw = before[:, eyes].std(axis=0).mean()
+        self.assertLess(after[:, eyes].std(axis=0).mean(), raw * 1.12)
+        change = (after - before)[:, eyes].mean(axis=2)
+        self.assertLess((change - change.mean(axis=0) < -10).mean(), 0.002)
+
     def test_leaves_clean_skin_and_neutral_frames_alone(self):
         before, after = self.fix(self.skin)
         self.assertLess(np.abs(after - before).max(), 2)
