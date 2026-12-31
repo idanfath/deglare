@@ -27,9 +27,11 @@
 
 ## Install
 
-From the project directory, run these commands with [uv](https://docs.astral.sh/uv/) installed.
+Run these commands with [uv](https://docs.astral.sh/uv/) installed.
 
 ```sh
+git clone https://github.com/idanfath/deglare
+cd deglare
 uv tool install --python 3.12 '.[gui]'
 deglare
 ```
@@ -156,3 +158,9 @@ Select **Deglare** in your call app. If the app still has it open when Deglare s
 The bundled [MediaPipe Face Landmarker](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) locates one face. OpenCV aligns a small region around both eyes. For each lens, Deglare measures your skin colour and the colour of the reflection, then removes the green or yellow light that no mix of skin and white can explain. White haze, clear frames and the whites of your eyes stay as they are. The measurements follow the exposure and white balance of the current video. In video, camera noise is averaged out before the correction and mostly added back afterwards, so the lenses match the skin around them. Movement shows at once. No face images are sent to a service.
 
 Reflections that hide pupil detail cannot be reliably reversed. Strong glare, tinted lenses, rapid movement or looking away can leave artifacts. White reflections are left alone because they look like haze, the frame or a highlight. Faint outlines can remain around strong reflections. Check a short sample before processing a long recording.
+
+## License
+
+Deglare is available under the [MIT License](LICENSE).
+
+`face_landmarker.task` is the MediaPipe Face Landmarker by Google, included unchanged under the [Apache License 2.0](deglare/data/face_landmarker.LICENSE). Google's model cards describe its [face detector](https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20%28Short%20Range%29.pdf), [face landmarks](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) and [blendshapes](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf).

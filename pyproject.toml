@@ -3,8 +3,10 @@ name = "deglare"
 version = "0.3.0"
 description = "Local glasses reflection reduction for photos, video and Linux cameras"
 readme = "README.md"
+license = "MIT AND Apache-2.0"
+license-files = ["LICENSE", "deglare/data/face_landmarker.LICENSE"]
 requires-python = ">=3.11,<3.14"
-dependencies = ["mediapipe>=0.10.32", "numpy", "opencv-contrib-python>=4.11,<5", "prompt-toolkit>=3.0.48", "pyvirtualcam>=0.13"]
+dependencies = ["mediapipe>=0.10.32", "numpy", "opencv-contrib-python>=4.11,<5", "prompt-toolkit>=3.0.48"]
 [project.scripts]
 deglare = "deglare.cli:main"
 [build-system]
