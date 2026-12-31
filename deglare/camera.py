@@ -1,8 +1,13 @@
 import fcntl
+import os
 import struct
 import time
 from contextlib import ExitStack
 from pathlib import Path
+
+LABEL = "Deglare"
+CONTROL = Path("/dev/v4l2loopback")
+ADD, REMOVE = 0x40487E01, 0x40047E02
 
 
 def devices():
@@ -51,9 +56,50 @@ def open_camera(stack, device, opts):
     return cam, opts.fps or cam.get(cv.CAP_PROP_FPS) or 30
 
 
+def add_camera():
+    """Create a virtual camera of our own, so other apps keep theirs."""
+    for path in Path("/sys/devices/virtual/video4linux").glob("video*"):
+        try:
+            ours = (path / "name").read_text().strip() == LABEL
+            # Still there because a call app had it open when we last stopped.
+            if ours and (path / "state").read_text().strip() == "output":
+                return int(path.name[5:])
+        except OSError:
+            continue
+    # Number, label, frame limits, buffers, openers, debug and capabilities.
+    # Zero means the default. Only the number needs -1 to pick a free one.
+    config = struct.pack("ii32s4I4i", -1, -1, LABEL.encode(), *[0] * 8)
+    config = bytearray(config)  # With bytes, ioctl would not return the number.
+    try:
+        with CONTROL.open("rb", buffering=0) as file:
+            number = fcntl.ioctl(file, ADD, config)
+    except (FileNotFoundError, PermissionError) as exc:
+        script = Path(__file__).with_name("setup-camera.sh")
+        raise RuntimeError(
+            f"The virtual camera needs a one-time setup: sudo sh '{script}'"
+        ) from exc
+    return number
+
+
+def remove_camera(number):
+    try:
+        with CONTROL.open("rb", buffering=0) as file:
+            fcntl.ioctl(file, REMOVE, number)
+    except OSError:
+        pass  # A call app still has it open. The next start uses it again.
+
+
 def virtual_output(stack, output, fps):
     import pyvirtualcam
 
+    number = add_camera()
+    stack.callback(remove_camera, number)
+    node = f"/dev/video{number}"
+    # udev gives access to a new device a moment after it appears.
+    for _ in range(60):
+        if os.access(node, os.R_OK | os.W_OK):
+            break
+        time.sleep(0.05)
     h, w = output.shape[:2]
     sink = stack.enter_context(
         pyvirtualcam.Camera(
@@ -61,10 +107,11 @@ def virtual_output(stack, output, fps):
             height=h,
             fps=fps,
             fmt=pyvirtualcam.PixelFormat.BGR,
+            device=node,
             backend="v4l2loopback",
         )
     )
-    print("Virtual camera:", sink.device, flush=True)
+    print(f"Virtual camera: {LABEL} ({sink.device})", flush=True)
     return sink
 
 

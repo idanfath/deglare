@@ -139,13 +139,17 @@ The default video frame rate is the source average. Output uses a constant frame
 
 ## Virtual camera
 
-Use an available [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) output device with write access. Deglare does not install kernel modules.
+Deglare adds a camera named **Deglare** while it runs and removes it when it stops. It never touches the virtual cameras of other apps. This needs [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) 0.13 or newer and a one-time setup, which loads the module at boot and lets the logged-in user add cameras. It also adds an **OBS Virtual Camera**, because OBS cannot add its own once the module is loaded:
+
+```sh
+sudo sh deglare/setup-camera.sh
+```
 
 ```sh
 deglare live --device 0 --virtual
 ```
 
-Select the virtual device printed by Deglare in your call app. Keep your usual microphone selected. Add `--no-preview` to run without a local window. If the camera list is empty, check for readable capture devices under `/dev/video*` and refresh with **r**.
+Select **Deglare** in your call app. If the app still has it open when Deglare stops, the camera stays and the next start uses it again. Keep your usual microphone selected. Add `--no-preview` to run without a local window, or turn off **Preview** under **Advanced** in the menu once **Virtual camera** is on. If the camera list is empty, check for readable capture devices under `/dev/video*` and refresh with **r**.
 
 ## How it works
 

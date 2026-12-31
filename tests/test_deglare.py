@@ -165,6 +165,60 @@ class DeglareTests(unittest.TestCase):
         self.assertNotIn("full.mp4", args)
         self.assertNotIn("--preview", args)
 
+    def test_virtual_camera_is_our_own(self):
+        import struct
+
+        from deglare import camera
+
+        with tempfile.TemporaryDirectory() as tmp:
+            control = Path(tmp) / "control"
+            with (
+                patch.object(camera, "CONTROL", control),
+                patch.object(camera.Path, "glob", return_value=[]),
+                patch.object(camera.fcntl, "ioctl", return_value=7) as ioctl,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "setup-camera.sh"):
+                    camera.add_camera()
+                control.touch()
+                self.assertEqual(camera.add_camera(), 7)
+                config = ioctl.call_args.args[2]
+                self.assertIsInstance(config, bytearray)
+                self.assertEqual(len(config), camera.ADD >> 16 & 0x3FFF)
+                self.assertEqual(struct.unpack_from("i", config)[0], -1)
+                self.assertEqual(config[8:40].rstrip(b"\0"), b"Deglare")
+            nodes = []
+            for number, name, state in (
+                (2, "Phone camera (tab)", "output"),
+                (3, "Deglare", "capture"),
+                (4, "Deglare", "output"),
+            ):
+                node = Path(tmp) / f"video{number}"
+                node.mkdir()
+                (node / "name").write_text(name + "\n")
+                (node / "state").write_text(state + "\n")
+                nodes.append(node)
+            with patch.object(camera.Path, "glob", return_value=nodes):
+                self.assertEqual(camera.add_camera(), 4)
+
+    def test_webcam_preview_toggle(self):
+        panel = Panel({0: "Camera"}, "mono")
+        panel.advanced = True
+
+        def toggle(key):
+            panel.cursor = [row[0] for row in panel.rows()].index(key)
+            panel.change(1)
+
+        self.assertNotIn("--no-preview", arguments(panel))
+        toggle("monitor")
+        self.assertTrue(panel.values["monitor"])
+        self.assertIn("Virtual camera", panel.message)
+        toggle("virtual")
+        toggle("monitor")
+        self.assertIn("--no-preview", arguments(panel))
+        toggle("virtual")
+        self.assertTrue(panel.values["monitor"])
+        self.assertNotIn("--no-preview", arguments(panel))
+
     def test_mouse(self):
         from prompt_toolkit.application import create_app_session
         from prompt_toolkit.input import create_pipe_input

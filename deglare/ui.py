@@ -64,6 +64,7 @@ class Panel:
             "mirror": False,
             "compare": False,
             "preview": False,
+            "monitor": True,
             "virtual": False,
         }
         self.message = ""
@@ -114,12 +115,11 @@ class Panel:
             rows.append(("res", "Output size", v["res"] or "Original"))
             if self.mode != "photo":
                 rows.append(("fps", "Output FPS", str(v["fps"] or "Original")))
-            flags = [
-                ("mirror", "Mirror"),
-                ("virtual", "Virtual camera")
-                if self.mode == "live"
-                else ("preview", "Preview"),
-            ]
+            flags = [("mirror", "Mirror")]
+            if self.mode == "live":
+                flags += [("virtual", "Virtual camera"), ("monitor", "Preview")]
+            else:
+                flags.append(("preview", "Preview"))
             rows += [(k, s, "On" if v[k] else "Off") for k, s in flags]
         return rows
 
@@ -160,8 +160,12 @@ class Panel:
                 v["track"], v["rate"] = presets[new]
             if key in ("track", "rate"):
                 v["preset"] = "custom"
+        elif key == "monitor" and v[key] and not v["virtual"]:
+            self.message = "Turn on Virtual camera before hiding the preview."
         else:
             v[key] = not v[key]
+            if key == "virtual" and not v[key]:
+                v["monitor"] = True
 
     def move(self, n):
         self.message = ""
@@ -297,7 +301,8 @@ class Panel:
                 "strength": "Left and right adjust correction in steps of 5%.",
                 "compare": "Original left, corrected right. Doubles output width.",
                 "advanced": "Tracking, output, mirror and preview settings.",
-                "virtual": "Requires a free v4l2loopback device.",
+                "virtual": "Call apps see it as Deglare. Requires v4l2loopback.",
+                "monitor": "Off sends only to the virtual camera. Ctrl+C stops it.",
             }.get(
                 key,
                 "Press Enter to edit. Use Tab to complete a file path."
@@ -402,6 +407,8 @@ def arguments(panel, sampling=False):
         args += ["--device", str(v["device"])]
         if v["virtual"]:
             args.append("--virtual")
+            if not v["monitor"]:
+                args.append("--no-preview")
     else:
         if not v[mode]:
             raise ValueError("Select an input file first.")
