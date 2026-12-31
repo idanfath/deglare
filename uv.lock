@@ -193,7 +193,6 @@ dependencies = [
     { name = "numpy", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "opencv-contrib-python" },
     { name = "prompt-toolkit" },
-    { name = "pyvirtualcam" },
 ]
 
 [package.optional-dependencies]
@@ -208,7 +207,6 @@ requires-dist = [
     { name = "opencv-contrib-python", specifier = ">=4.11,<5" },
     { name = "prompt-toolkit", specifier = ">=3.0.48" },
     { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.8,<7" },
-    { name = "pyvirtualcam", specifier = ">=0.13" },
 ]
 provides-extras = ["gui"]
 
@@ -615,32 +613,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/18/39/b3927f3616f6223832f9b760e4208e8a7c7e1dea2b4d9ad7d32a5d214c3a/python_dateutil-4.0.0.tar.gz", hash = "sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06", size = 250419, upload-time = "2026-11-01T07:02:42.426Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2f/a9/52b89563d154433d79b51ed1eb4842bf7334cb2696891a7fe135618853d7/python_dateutil-4.0.0-py3-none-any.whl", hash = "sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c", size = 92853, upload-time = "2026-11-01T07:02:40.797Z" },
-]
-
-[[package]]
-name = "pyvirtualcam"
-version = "0.15.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.6.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/25/91/b9b48c08953d6f910efcd2beac76218aa037c95a849b8826171224bcd235/pyvirtualcam-0.15.0-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:15398592c2cd1fd5907580b97e4c9784f21d5d0eae294513b7ac6adb50809b4b", size = 622552, upload-time = "2026-01-24T18:27:15.112Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/b9/4857bf44246428490a2322bee2529e2ae954190b9975bfd03d366419a4ae/pyvirtualcam-0.15.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:034518d0e2936ff03cca36c36725a7c0d824a41f802f39bade1378b6d8c0cf3e", size = 629443, upload-time = "2026-01-24T18:27:17.047Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/87/219da377f1b5e9484ce14b288241dea7f88a4ef94f756dc0193b4aade7ce/pyvirtualcam-0.15.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:932bef986d494b6904ea841c71db18822670bd2953657daf0be9af60b8662cd4", size = 160333, upload-time = "2026-01-24T18:27:18.596Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/8f/f1af4f19cce9b646bc2463e88c94b62a6cbc66450e5afadd996f7cca2710/pyvirtualcam-0.15.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:e63fc508083aae45ed02a565b3ab4f4131f9f8c3652af79c174d541eafd71675", size = 115203, upload-time = "2026-01-24T18:27:20.621Z" },
-    { url = "https://files.pythonhosted.org/packages/4d/31/2358488ebc4b75ae3e72d9e545808d18eb072a1afd3d439912f3cfe9f9a3/pyvirtualcam-0.15.0-cp311-cp311-win_amd64.whl", hash = "sha256:e79c51d59e76ec568320a98b776501ebf4cab482cd2cde6286889e173c23c265", size = 187936, upload-time = "2026-01-24T18:27:23.417Z" },
-    { url = "https://files.pythonhosted.org/packages/62/54/0be9d0387b1365e42af2d7bb7d24f269a4cda1e1821525ef47509077493a/pyvirtualcam-0.15.0-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:249f65b70092a6966c1af36b1d5d5489bfb5728e47d88f353408946d0d0462fd", size = 626067, upload-time = "2026-01-24T18:27:24.764Z" },
-    { url = "https://files.pythonhosted.org/packages/5f/e4/eb4df4918db020f6716d33d6795b783d902faec94e456cf12f87ab805a34/pyvirtualcam-0.15.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:ca94ee514dbe9014766cc7bb442bc2c0521770cb1cb3220300f5cc017e4f14e2", size = 633151, upload-time = "2026-01-24T18:27:26.157Z" },
-    { url = "https://files.pythonhosted.org/packages/35/51/a9aaa25662e8210fe98f62e4997a9460aea3ce969647b1695d80fd785f62/pyvirtualcam-0.15.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:181857762fcefe30de9315fefba213e23b0d87a3e5c9662fa9a9cc2539c80432", size = 160506, upload-time = "2026-01-24T18:27:28.736Z" },
-    { url = "https://files.pythonhosted.org/packages/f6/68/11e6fac14130c6e1ce4f35ebaf9e16eaca1dcfbb9ecca434f71954ca0ff3/pyvirtualcam-0.15.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:eba1cb4ac8b4be0f7831e8c8f0cf720ab3ed3926d2a8ba211bcd0fd76b217921", size = 115884, upload-time = "2026-01-24T18:27:30.162Z" },
-    { url = "https://files.pythonhosted.org/packages/e4/7b/62f987f4c204d23e9e71b90997f9d9dca83dd05a7997001b11af9721d1a6/pyvirtualcam-0.15.0-cp312-cp312-win_amd64.whl", hash = "sha256:761f8d25e96d7987e0c383ac144bd5d314b9d4edee07e844f057dfb6c8ddb6da", size = 189615, upload-time = "2026-01-24T18:27:31.324Z" },
-    { url = "https://files.pythonhosted.org/packages/13/32/44820c74d22f9d31aa580ebe9e61c805ad67edd3c2a4c234b15bb5f815f8/pyvirtualcam-0.15.0-cp313-cp313-macosx_10_9_x86_64.whl", hash = "sha256:7c57eb80422a0aaec6c22653ac56326890b7ee448993f9181ff4d4dbb53a4e8c", size = 626493, upload-time = "2026-01-24T18:27:32.469Z" },
-    { url = "https://files.pythonhosted.org/packages/af/d4/a6f225fbe5ba5c39284eedd8d049c194ce2f20dac6d431a68b47004dc316/pyvirtualcam-0.15.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:131bb12dfddc6d3def85d3b82e6c3e0060069de4164fb413b756641c6cd3aa9b", size = 633281, upload-time = "2026-01-24T18:27:34.654Z" },
-    { url = "https://files.pythonhosted.org/packages/c8/75/a45bdf3124569e643335bb9cc66f13c69ee88657f19a6c73b9b3062164db/pyvirtualcam-0.15.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2b51fb6735224cf7861da8afa69bf52746157aba7831a049561d7b9fae77bf83", size = 160562, upload-time = "2026-01-24T18:27:35.95Z" },
-    { url = "https://files.pythonhosted.org/packages/d5/7a/8fd27ec2b6b35e3b1a7f1cd7edeaa5fe7e989f6a81008a1b23b97db38358/pyvirtualcam-0.15.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fde3987c2cbb8e1bb7f51ec8e97462321e342f908c12e77538e94a568517afc2", size = 115909, upload-time = "2026-01-24T18:27:37.336Z" },
-    { url = "https://files.pythonhosted.org/packages/4b/be/654a79e8a98b1a32fbc58744d1a97b1efa66b0d91e81cb571d5a92dad741/pyvirtualcam-0.15.0-cp313-cp313-win_amd64.whl", hash = "sha256:5deb5a68a95a9b3a67bac3b0c614ed084421ec22726a811fc6c575864f912be2", size = 189594, upload-time = "2026-01-24T18:27:38.451Z" },
 ]
 
 [[package]]

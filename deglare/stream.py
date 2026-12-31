@@ -74,7 +74,5 @@ class Stream(Thread):
                             rate = count / (now - start)
                             start, count = now, 0
                         self.latest = (active, original, corrected, engine.points, rate)
-                        if sink:
-                            sink.sleep_until_next_frame()
-                        elif opts.fps:
+                        if opts.fps:
                             self.stop.wait(max(0, 1 / fps - (monotonic() - tick)))

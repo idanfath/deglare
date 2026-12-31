@@ -200,6 +200,23 @@ class DeglareTests(unittest.TestCase):
             with patch.object(camera.Path, "glob", return_value=nodes):
                 self.assertEqual(camera.add_camera(), 4)
 
+    def test_virtual_camera_frames(self):
+        from deglare.camera import Output
+
+        with (
+            tempfile.NamedTemporaryFile() as node,
+            patch("deglare.camera.fcntl.ioctl") as ioctl,
+        ):
+            sink = Output(node.name, 161, 91, 29.97)
+            fmt, rate = (call.args for call in ioctl.call_args_list)
+            for request, data in ((fmt[1], fmt[2]), (rate[1], rate[2])):
+                self.assertEqual(len(data), request >> 16 & 0x3FFF)
+            sink.send(np.full((91, 161, 3), 255, np.uint8))
+            sink.file.close()
+            data = Path(node.name).read_bytes()
+            self.assertEqual(len(data), 160 * 90 * 3 // 2)
+            self.assertEqual((data[0], data[-1]), (235, 128))
+
     def test_webcam_preview_toggle(self):
         panel = Panel({0: "Camera"}, "mono")
         panel.advanced = True

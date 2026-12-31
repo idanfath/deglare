@@ -5,9 +5,12 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+import cv2 as cv
+
 LABEL = "Deglare"
 CONTROL = Path("/dev/v4l2loopback")
 ADD, REMOVE = 0x40487E01, 0x40047E02
+SET_FORMAT, SET_RATE, VIDEO_OUTPUT = 0xC0D05605, 0xC0CC5616, 2
 
 
 def devices():
@@ -40,8 +43,6 @@ def camera_id(device):
 
 
 def open_camera(stack, device, opts):
-    import cv2 as cv
-
     cam = cv.VideoCapture(camera_id(device), cv.CAP_V4L2)
     stack.callback(cam.release)
     if not cam.isOpened():
@@ -89,9 +90,48 @@ def remove_camera(number):
         pass  # A call app still has it open. The next start uses it again.
 
 
-def virtual_output(stack, output, fps):
-    import pyvirtualcam
+class Output:
+    """Write frames to a virtual camera as YUV 4:2:0, which every call app reads."""
 
+    def __init__(self, device, width, height, fps):
+        self.device = device
+        # The format stores colour for every second pixel, so sizes must be even.
+        self.width, self.height = width & ~1, height & ~1
+        self.size = self.width * self.height * 3 // 2
+        self.file = open(device, "r+b", buffering=0)  # noqa: SIM115 - closed by the caller
+        try:
+            self.configure(fps)
+        except BaseException:
+            self.file.close()
+            raise
+
+    def configure(self, fps):
+        # struct v4l2_format: type, width, height, pixel format, field, row and image size
+        fourcc = int.from_bytes(b"YU12", "little")
+        fmt = bytearray(208)
+        wanted = (self.width, self.height, fourcc)
+        struct.pack_into(
+            "I4x6I", fmt, 0, VIDEO_OUTPUT, *wanted, 1, self.width, self.size
+        )
+        try:
+            fcntl.ioctl(self.file, SET_FORMAT, fmt)
+        except OSError as exc:
+            raise RuntimeError(f"{self.device} is in use by another app") from exc
+        if struct.unpack_from("3I", fmt, 8) != wanted:
+            raise RuntimeError(
+                "A call app still uses the last video size. Turn its camera off first."
+            )
+        # struct v4l2_streamparm: type, two flags, then the time per frame
+        parm = bytearray(204)
+        struct.pack_into("5I", parm, 0, VIDEO_OUTPUT, 0, 0, 1000, round(fps * 1000))
+        fcntl.ioctl(self.file, SET_RATE, parm)
+
+    def send(self, frame):
+        frame = frame[: self.height, : self.width]
+        self.file.write(cv.cvtColor(frame, cv.COLOR_BGR2YUV_I420))
+
+
+def virtual_output(stack, output, fps):
     number = add_camera()
     stack.callback(remove_camera, number)
     node = f"/dev/video{number}"
@@ -101,17 +141,9 @@ def virtual_output(stack, output, fps):
             break
         time.sleep(0.05)
     h, w = output.shape[:2]
-    sink = stack.enter_context(
-        pyvirtualcam.Camera(
-            width=w,
-            height=h,
-            fps=fps,
-            fmt=pyvirtualcam.PixelFormat.BGR,
-            device=node,
-            backend="v4l2loopback",
-        )
-    )
-    print(f"Virtual camera: {LABEL} ({sink.device})", flush=True)
+    sink = Output(node, w, h, fps)
+    stack.callback(sink.file.close)
+    print(f"Virtual camera: {LABEL} ({node})", flush=True)
     return sink
 
 
@@ -136,8 +168,6 @@ def live(opts, engine, transform, show):
             count += 1
             if not opts.no_preview and not show(output):
                 break
-            if sink:
-                sink.sleep_until_next_frame()
-            elif opts.fps:
+            if opts.fps:
                 time.sleep(max(0, 1 / fps - (time.monotonic() - start - now)))
         print(f"{count} frames, {count / max(0.001, time.monotonic() - start):.1f} fps")
