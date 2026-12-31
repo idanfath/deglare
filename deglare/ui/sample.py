@@ -18,8 +18,8 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
-from .engine import Engine
-from .media import decoder, destination, transform, video, window_visible
+from ..engine import Engine
+from ..media import decoder, destination, transform, video, window_visible
 
 
 @dataclass

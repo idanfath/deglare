@@ -24,7 +24,7 @@ class MonitorTest(unittest.TestCase):
             from PySide6.QtCore import QPoint, Qt
             from PySide6.QtTest import QTest
 
-            from deglare.gui import Monitor, QApplication
+            from deglare.ui.monitor import Monitor, QApplication
 
             app = QApplication.instance() or QApplication(["test"])
             opts = parser().parse_args(["live"])
@@ -54,7 +54,10 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(stage.mode, "Corrected")
             with (
                 tempfile.TemporaryDirectory() as tmp,
-                patch("deglare.gui.QStandardPaths.writableLocation", return_value=tmp),
+                patch(
+                    "deglare.ui.monitor.QStandardPaths.writableLocation",
+                    return_value=tmp,
+                ),
             ):
                 window.shot.click()
                 saved = next(Path(tmp).rglob("*.png"))
@@ -78,7 +81,7 @@ def read():
 cam.read.side_effect = read
 threading.Timer(3, os.kill, (os.getpid(), signal.SIGINT)).start()
 with (patch("cv2.VideoCapture", return_value=cam),
-      patch("deglare.gui.camera_id", return_value=0),
+      patch("deglare.ui.monitor.camera_id", return_value=0),
       patch("deglare.camera.camera_id", return_value=0),
       patch("deglare.engine.Engine.locate", return_value=None)):
     from deglare.cli import run

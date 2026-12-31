@@ -142,7 +142,7 @@ The default video frame rate is the source average. Output uses a constant frame
 Deglare adds a camera named **Deglare** while it runs and removes it when it stops. It never touches the virtual cameras of other apps. This needs [v4l2loopback](https://github.com/v4l2loopback/v4l2loopback) 0.13 or newer and a one-time setup, which loads the module at boot and lets the logged-in user add cameras. It also adds an **OBS Virtual Camera**, because OBS cannot add its own once the module is loaded:
 
 ```sh
-sudo sh deglare/setup-camera.sh
+sudo sh deglare/data/setup-camera.sh
 ```
 
 ```sh

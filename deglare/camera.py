@@ -74,7 +74,7 @@ def add_camera():
         with CONTROL.open("rb", buffering=0) as file:
             number = fcntl.ioctl(file, ADD, config)
     except (FileNotFoundError, PermissionError) as exc:
-        script = Path(__file__).with_name("setup-camera.sh")
+        script = Path(__file__).with_name("data") / "setup-camera.sh"
         raise RuntimeError(
             f"The virtual camera needs a one-time setup: sudo sh '{script}'"
         ) from exc

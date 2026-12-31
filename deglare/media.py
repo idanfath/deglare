@@ -225,7 +225,7 @@ def process(o):
         from importlib.util import find_spec
 
         if find_spec("PySide6") is not None:
-            from .gui import launch
+            from .ui.monitor import launch
 
             return launch(o)
     if o.mode != "live":

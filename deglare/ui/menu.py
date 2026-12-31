@@ -14,7 +14,7 @@ from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 
-from .cli import PRESETS as presets
+from ..cli import PRESETS as presets
 
 themes = {
     "mint": ("#131719", "#e9efef", "#99a8ac", "#78e3c1", "#222e30"),
@@ -22,7 +22,7 @@ themes = {
     "amber": ("#191714", "#f1ece2", "#b5ada1", "#ffc06a", "#322a20"),
 }
 
-logo = Path(__file__).with_name("filter.txt").read_text().splitlines()
+logo = (Path(__file__).parents[1] / "data/filter.txt").read_text().splitlines()
 config = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     / "deglare"
@@ -431,7 +431,7 @@ def arguments(panel, sampling=False):
 
 
 def interactive(run):
-    from .camera import devices
+    from ..camera import devices
 
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Interactive mode needs a terminal. Try deglare --help.")

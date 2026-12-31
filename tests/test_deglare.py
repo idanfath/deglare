@@ -10,13 +10,13 @@ import numpy as np
 
 from deglare.cli import parser, run
 from deglare.engine import Engine
-from deglare.ui import Panel, arguments
+from deglare.ui.menu import Panel, arguments
 
 
 class DeglareTests(unittest.TestCase):
     def test_closed_qt_window(self):
         from deglare.media import show, window_visible
-        from deglare.sample import player
+        from deglare.ui.sample import player
 
         image = np.zeros((80, 160, 3), np.uint8)
         closed = cv2.error("NULL guiReceiver")
@@ -224,7 +224,7 @@ class DeglareTests(unittest.TestCase):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
 
-        from deglare.ui import screen
+        from deglare.ui.menu import screen
 
         def find(panel, text):
             lines = "".join(t for _, t in panel.draw(80, 40)).split("\n")

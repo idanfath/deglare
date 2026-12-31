@@ -22,11 +22,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .camera import camera_id, devices
-from .media import destination
-from .stream import Stream
+from ..camera import camera_id, devices
+from ..media import destination
+from ..stream import Stream
 
-LOGO = str(Path(__file__).with_name("filter.svg"))
+LOGO = str(Path(__file__).parents[1] / "data/filter.svg")
 ICONS = {
     "mirror": "M12 3v18 M8 5 2 18h6Z M16 5l6 13h-6Z",
     "full": "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5",

@@ -163,7 +163,7 @@ class Engine:
 
                 self.mp = mp
                 vision = mp.tasks.vision
-                model = Path(__file__).with_name("face_landmarker.task")
+                model = Path(__file__).with_name("data") / "face_landmarker.task"
                 self.detector = vision.FaceLandmarker.create_from_options(
                     vision.FaceLandmarkerOptions(
                         base_options=mp.tasks.BaseOptions(model_asset_path=str(model)),

@@ -147,7 +147,7 @@ def run(args):
         )
         return
     if not opts.mode:
-        from .ui import interactive
+        from .ui.menu import interactive
 
         return interactive(run)
     if not 0 <= opts.strength <= 1:
@@ -157,7 +157,7 @@ def run(args):
     opts.process_fps = getattr(opts, "process_fps", None) or fps
     if opts.mode == "video":
         if opts.sample is not None:
-            from .sample import sample
+            from .ui.sample import sample
 
             return sample(opts)
         if opts.duration is not None or opts.save_sample:
