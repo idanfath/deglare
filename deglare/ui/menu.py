@@ -1,6 +1,8 @@
+import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from prompt_toolkit import Application, prompt
@@ -14,6 +16,7 @@ from prompt_toolkit.output import ColorDepth
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 
+from .. import camera
 from ..cli import PRESETS as presets
 
 themes = {
@@ -30,6 +33,41 @@ config = (
 )
 
 
+defaults = {
+    "preset": "balanced",
+    "strength": 85,
+    "res": None,
+    "fps": None,
+    "track": "960x540",
+    "rate": 15,
+    "mirror": False,
+    "compare": False,
+    "preview": False,
+    "monitor": True,
+    "virtual": False,
+}
+options = {
+    "mode": ["live", "photo", "video"],
+    "preset": list(presets),
+    "res": [None, "640x480", "1280x720", "1920x1080", "3840x2160"],
+    "fps": [None, 10, 15, 24, 25, 30, 50, 60],
+    "track": ["480x270", "640x360", "960x540", "1280x720"],
+    "rate": [5, 10, 15, 20, 24, 30, 60],
+}
+
+
+def camera_name(label):
+    return label.rsplit("  (/dev/video", 1)[0]
+
+
+def settings():
+    try:
+        data = json.loads(config.with_name("settings.json").read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
 def fit(s, width):
     s = "".join(c if c.isprintable() else "?" for c in str(s))
     if get_cwidth(s) > width:
@@ -40,37 +78,99 @@ def fit(s, width):
 
 
 class Panel:
-    def __init__(self, devices, theme=None):
-        self.devices = devices
-        self.theme = theme or (
-            config.read_text().strip() if config.exists() else "mono"
-        )
+    def __init__(self, devices, theme=None, saved=None):
+        try:
+            self.theme = theme or config.read_text().strip()
+        except (OSError, UnicodeError):
+            self.theme = "mono"
         if self.theme not in themes:
             self.theme = "mono"
-        self.mode = "live" if devices else "video"
         self.cursor = 0
         self.advanced = False
-        self.values = {
-            "device": next(iter(devices), None),
-            "photo": "",
-            "video": "",
-            "out": "",
-            "preset": "balanced",
-            "strength": 85,
-            "res": None,
-            "fps": None,
-            "track": "960x540",
-            "rate": 15,
-            "mirror": False,
-            "compare": False,
-            "preview": False,
-            "monitor": True,
-            "virtual": False,
-        }
+        self.values = {"photo": "", "video": "", "out": "", **defaults}
+        self.preferred = None
+        if saved:
+            self.load(saved)
+        self.refresh(devices)
+        self.mode = "live" if self.devices else "video"
         self.message = ""
         self.hits = []
         self.slider = None
         self.dragging = False
+
+    def reset(self):
+        self.values.update(defaults, device=next(iter(self.devices), None))
+        self.preferred = None
+
+    def load(self, data):
+        for key, default in defaults.items():
+            value = data.get(key)
+            if key == "strength":
+                valid = type(value) is int and 0 <= value <= 100
+            elif key == "preset":
+                valid = value in [*presets, "custom"]
+            elif key in options:
+                valid = any(type(value) is type(x) and value == x for x in options[key])
+            else:
+                valid = type(value) is bool
+            self.values[key] = value if valid else default
+        if not self.values["virtual"]:
+            self.values["monitor"] = True
+        name = data.get("camera_name")
+        number = data.get("camera")
+        if isinstance(name, str) and name.strip() and name != camera.LABEL:
+            self.preferred = (
+                number if type(number) is int and number >= 0 else None,
+                name,
+            )
+
+    def refresh(self, devices):
+        self.devices = {
+            i: label
+            for i, label in devices.items()
+            if camera_name(label) != camera.LABEL
+        }
+        number, name = self.preferred or (None, None)
+        matches = [i for i, label in self.devices.items() if camera_name(label) == name]
+        self.values["device"] = (
+            number if number in matches else next(iter(matches or self.devices), None)
+        )
+
+    def select_camera(self, number):
+        self.values["device"] = number
+        self.preferred = number, camera_name(self.devices[number])
+
+    def save(self):
+        data = {key: self.values[key] for key in defaults}
+        number = self.values["device"]
+        if number in self.devices:
+            name = camera_name(self.devices[number])
+            if not self.preferred or self.preferred[1] == name:
+                self.preferred = number, name
+        if self.preferred:
+            data["camera"], data["camera_name"] = self.preferred
+        try:
+            config.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=config.parent) as folder:
+                tmp = Path(folder) / "settings.json"
+                tmp.write_text(json.dumps(data) + "\n")
+                tmp.replace(config.with_name(tmp.name))
+        except OSError:
+            pass
+
+    def run(self, run):
+        args = arguments(self)
+        self.save()
+        if self.mode == "live":
+            return run(args, on_live_end=self.finished)
+        return run(args)
+
+    def finished(self, opts):
+        self.values.update(strength=round(opts.strength * 100), mirror=opts.mirror)
+        number = int(opts.device)
+        if number != self.values["device"] and number in self.devices:
+            self.select_camera(number)
+        self.save()
 
     def rows(self):
         v = self.values
@@ -121,21 +221,18 @@ class Panel:
             else:
                 flags.append(("preview", "Preview"))
             rows += [(k, s, "On" if v[k] else "Off") for k, s in flags]
+            rows.append(("reset", "Reset settings", "Restore defaults"))
         return rows
 
     def change(self, n):
         self.message = ""
         key = self.rows()[self.cursor][0]
         v = self.values
-        opts = {
-            "mode": ["live", "photo", "video"],
-            "device": list(self.devices),
-            "preset": list(presets),
-            "res": [None, "640x480", "1280x720", "1920x1080", "3840x2160"],
-            "fps": [None, 10, 15, 24, 25, 30, 50, 60],
-            "track": ["480x270", "640x360", "960x540", "1280x720"],
-            "rate": [5, 10, 15, 20, 24, 30, 60],
-        }
+        opts = {**options, "device": list(self.devices)}
+        if key == "reset":
+            self.reset()
+            self.message = "Settings reset."
+            return
         if key == "advanced":
             self.advanced = not self.advanced
             return
@@ -154,6 +251,8 @@ class Panel:
             if key == "mode":
                 self.mode = new
                 v["out"] = ""
+            elif key == "device":
+                self.select_camera(new)
             else:
                 v[key] = new
             if key == "preset":
@@ -303,6 +402,7 @@ class Panel:
                 "advanced": "Tracking, output, mirror and preview settings.",
                 "virtual": "Call apps see it as Deglare. Requires v4l2loopback.",
                 "monitor": "Off sends only to the virtual camera. Ctrl+C stops it.",
+                "reset": "Restore defaults and keep your files and theme.",
             }.get(
                 key,
                 "Press Enter to edit. Use Tab to complete a file path."
@@ -430,17 +530,23 @@ def arguments(panel, sampling=False):
     return args
 
 
-def interactive(run):
-    from ..camera import devices
+def start(run):
+    panel = Panel(camera.devices(), saved=settings())
+    if not panel.devices:
+        raise ValueError("No camera detected. Run deglare list.")
+    return panel.run(run)
 
+
+def interactive(run):
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Interactive mode needs a terminal. Try deglare --help.")
-    panel = Panel(devices())
+    panel = Panel(camera.devices(), saved=settings())
     start, length = "00:00", "5"
     while True:
         try:
             action = screen(panel)
             if action == "quit":
+                panel.save()
                 return
             if action == "theme":
                 names = list(themes)
@@ -448,9 +554,7 @@ def interactive(run):
                 config.parent.mkdir(parents=True, exist_ok=True)
                 config.write_text(panel.theme + "\n")
             elif action == "refresh":
-                panel.devices = devices()
-                if panel.values["device"] not in panel.devices:
-                    panel.values["device"] = next(iter(panel.devices), None)
+                panel.refresh(camera.devices())
                 panel.message = f"Found {len(panel.devices)} capture devices."
             elif action in ("frame", "clip"):
                 if not panel.values["video"]:
@@ -475,6 +579,7 @@ def interactive(run):
                     )
                     args += ["--duration", length]
                 try:
+                    panel.save()
                     result = run(args)
                 except SystemExit:
                     panel.message = "Check the start time and clip length."
@@ -486,9 +591,8 @@ def interactive(run):
                     else "Sample closed. Press F5 to process the full video."
                 )
             elif action == "run":
-                args = arguments(panel)
                 print("Deglare   /   " + panel.mode + "   ·   Ctrl+C to stop")
-                dest = run(args)
+                dest = panel.run(run)
                 panel.message = "Saved " + str(dest) if dest else "Camera stopped."
             else:
                 value = prompt(

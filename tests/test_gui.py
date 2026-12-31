@@ -81,6 +81,7 @@ def read():
 cam.read.side_effect = read
 threading.Timer(3, os.kill, (os.getpid(), signal.SIGINT)).start()
 with (patch("cv2.VideoCapture", return_value=cam),
+      patch("deglare.ui.monitor.devices", return_value={0: "Camera"}),
       patch("deglare.ui.monitor.camera_id", return_value=0),
       patch("deglare.camera.camera_id", return_value=0),
       patch("deglare.engine.Engine.locate", return_value=None)):

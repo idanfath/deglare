@@ -49,6 +49,7 @@ def parser():
     )
     sub = p.add_subparsers(dest="mode")
     sub.add_parser("list", help="List Linux video capture devices")
+    sub.add_parser("start", help="Start the webcam with saved settings")
     for mode, desc in [
         ("live", "Start a webcam"),
         ("photo", "Process a photo"),
@@ -135,7 +136,7 @@ def parser():
     return p
 
 
-def run(args):
+def run(args, *, on_live_end=None):
     opts = parser().parse_args(args)
     if opts.mode == "list":
         from .camera import devices
@@ -146,6 +147,10 @@ def run(args):
             or "No video capture devices found."
         )
         return
+    if opts.mode == "start":
+        from .ui.menu import start
+
+        return start(run)
     if not opts.mode:
         from .ui.menu import interactive
 
@@ -164,7 +169,11 @@ def run(args):
             raise ValueError("--duration and --save-sample require --sample TIME")
     from .media import process
 
-    return process(opts)
+    try:
+        return process(opts)
+    finally:
+        if on_live_end:
+            on_live_end(opts)
 
 
 def main():

@@ -36,12 +36,13 @@ uv tool install --python 3.12 '.[gui]'
 deglare
 ```
 
-Omit `[gui]` for the smaller OpenCV-only installation. Use `uv run --python 3.12 --extra gui deglare` to try the local checkout without installing the command. Python 3.11–3.13 is supported. Video needs FFmpeg and ffprobe on your PATH, with libx264 and AAC encoding. HDR input also uses zscale and tonemap. On Linux, OpenCV needs the system OpenGL and GLib runtime libraries.
+Webcam features need Linux, and the [virtual camera](#virtual-camera) setup needs systemd. Omit `[gui]` for the smaller OpenCV-only installation. Use `uv run --python 3.12 --extra gui deglare` to try the local checkout without installing the command. Python 3.11–3.13 is supported. Video needs FFmpeg and ffprobe on your PATH, with libx264 and AAC encoding. HDR input also uses zscale and tonemap. On Linux, OpenCV needs the system OpenGL and GLib runtime libraries.
 
 ## Commands
 
 ```sh
 deglare list
+deglare start
 deglare live --device 0 --mirror
 deglare photo portrait.jpg --compare -o check.png
 deglare video interview.mov --eco --fps 15 -o review.mp4
@@ -50,6 +51,8 @@ deglare video interview.mov --eco --fps 15 -o review.mp4
 <p align="center">
   <img src="assets/command.png" width="700" alt="Processing a clip from the shell with the Eco profile at 15 fps">
 </p>
+
+Run `deglare start` to open the webcam with your saved settings or the defaults. You can bind it to a desktop shortcut without a terminal. The `live`, `photo` and `video` commands ignore saved settings and leave them unchanged.
 
 File commands run without a display unless you add `--preview`. Omit `-o` to save beside the input as `portrait-deglare.png` or `interview-deglare.mp4`. Existing files are protected. Choose PNG, JPEG or WebP for photos and MP4, MOV or MKV for videos. Video output uses H.264 and includes the first audio track as AAC when available.
 
@@ -118,7 +121,7 @@ Run `deglare`, choose a source, select a camera or enter a file path, then press
 
 The mouse works too. Click a label to select it, click its value to change it, or drag the correction bar. Scroll to move between settings. The theme name and the shortcuts at the bottom are clickable. Most terminals need Shift held down to select text while the menu is open.
 
-Mono is the default. Your theme is saved in `~/.config/deglare/theme` or under `$XDG_CONFIG_HOME`.
+The menu remembers your camera by name and saves settings in `~/.config/deglare/settings.json` or under `$XDG_CONFIG_HOME`. It opens on Webcam when available and forgets file paths on exit. **Advanced** has a **Reset settings** action that keeps your selected files and theme. The theme defaults to Mono and is saved separately in `theme`.
 
 ## Performance
 
@@ -152,6 +155,10 @@ deglare live --device 0 --virtual
 ```
 
 Select **Deglare** in your call app. If the app still has it open when Deglare stops, the camera stays and the next start uses it again. Keep your usual microphone selected. Add `--no-preview` to run without a local window, or turn off **Preview** under **Advanced** in the menu once **Virtual camera** is on. If the camera list is empty, check for readable capture devices under `/dev/video*` and refresh with **r**.
+
+With preview off in a terminal, use **←** and **→** to change correction by five percentage points, **M** to mirror and **Q** or **Ctrl+C** to stop. The status line shows correction and frame rate. Changes made during a menu or `deglare start` session carry over to the next run.
+
+If another app holds the webcam, Deglare names it when possible. Turn off that app’s camera, start Deglare, then select **Deglare** in the app.
 
 ## How it works
 

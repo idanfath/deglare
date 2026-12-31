@@ -443,6 +443,9 @@ def launch(opts):
         window.close()
         if stream.ident:
             stream.join(timeout=4)
+        opts.strength = stream.strength
+        opts.mirror = stream.mirror
+        opts.device = str(stream.device)
         window.deleteLater()
         signal.signal(signal.SIGINT, previous)
     if stream.error:

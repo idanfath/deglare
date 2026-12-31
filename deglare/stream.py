@@ -7,7 +7,7 @@ from time import monotonic
 
 import numpy as np
 
-from .camera import open_camera, virtual_output
+from .camera import camera_error, open_camera, virtual_output
 from .engine import Engine
 from .media import prepare
 
@@ -51,6 +51,8 @@ class Stream(Thread):
                         if self.stop.is_set():
                             return
                         if not ok:
+                            if not count and not rate:
+                                raise camera_error(active)
                             raise RuntimeError("Camera stopped delivering frames")
                         if opts.mirror != self.mirror:
                             engine.points = None

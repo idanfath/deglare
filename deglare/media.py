@@ -3,7 +3,7 @@ import os
 import subprocess as sp
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from fractions import Fraction
 from pathlib import Path
 
@@ -248,7 +248,20 @@ def process(o):
         ):
             raise ValueError("Use PNG/JPEG/WebP for photos or MP4/MKV/MOV for video")
     try:
-        with Engine(o) as engine:
+        with ExitStack() as stack:
+            strength = o.strength
+            try:
+                # Start tracking even at zero when the arrow keys can raise it.
+                if (
+                    o.mode == "live"
+                    and o.no_preview
+                    and sys.stdin
+                    and sys.stdin.isatty()
+                ):
+                    o.strength = 1.0
+                engine = stack.enter_context(Engine(o))
+            finally:
+                o.strength = strength
             if o.mode == "live":
                 from .camera import live
 
