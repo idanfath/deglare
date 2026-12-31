@@ -9,6 +9,13 @@ cat >/etc/udev/rules.d/70-deglare.rules <<'RULE'
 SUBSYSTEM=="misc", KERNEL=="v4l2loopback", TAG+="uaccess"
 RULE
 
+# PipeWire checks a camera only when udev announces it, and a virtual camera counts
+# as one only while it gets frames. So announce ours after its first frame. This runs
+# after 73-seat-late.rules has given Deglare access.
+cat >/etc/udev/rules.d/74-deglare.rules <<'RULE'
+ACTION=="add", SUBSYSTEM=="video4linux", ATTR{name}=="Deglare", RUN+="/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -qs capture /sys%p/state && exit 0; sleep 0.1; done'"
+RULE
+
 # A unit instead of modprobe.d options, which would change how other apps load it.
 # OBS adds its camera only when it loads the module itself, so add it here.
 cat >/etc/systemd/system/deglare-camera.service <<'UNIT'
