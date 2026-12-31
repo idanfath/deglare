@@ -31,6 +31,7 @@ def blur(a, s):
 
 Y, X = np.mgrid[:130, :280].astype("float32")
 LINEAR = (np.arange(256, dtype=np.float32) / 255) ** 2.2
+PAD = 9  # The widest filter radius used on a lens, plus one for rounding
 EYES = ((33, 133, 145, 159), (362, 263, 374, 386))
 
 
@@ -49,9 +50,16 @@ def excess(b, g, r, skin):
     return g - kg * r - (1 - kg) / (1 - kb) * (b - kb * r)
 
 
-def lens_mask(eye):
+def lens_box(eye):
+    """One lens and the cheek below it, with room for the filters around both."""
+    cx, cy = eye[:2].mean(axis=0).astype(int)
+    left, top = max(0, cx - 54 - PAD), max(0, cy - 35 - PAD)
+    return np.s_[top : max(0, cy + 74 + PAD), left : max(0, cx + 55 + PAD)]
+
+
+def lens_mask(eye, box):
     cx, cy = eye[:2].mean(axis=0)
-    x, y = ((X - cx) / 54) ** 2, ((Y - cy - 10) / 45) ** 2
+    x, y = ((X[box] - cx) / 54) ** 2, ((Y[box] - cy - 10) / 45) ** 2
     return sat((1 - x * x - y * y) * 4)
 
 
@@ -72,7 +80,8 @@ def steady(light, average, grain):
     grain = (
         now if grain is None else grain + (min(now, max(grain, 0.01) * 2) - grain) * 0.1
     )
-    moving = sat(change / np.clip(2.5 * grain, 0.02, 0.3) - 1)
+    # A plain float keeps the arrays in single precision, which is twice as fast.
+    moving = sat(change / min(max(2.5 * grain, 0.02), 0.3) - 1)
     moving = cv.resize(cv.dilate(moving, np.ones((3, 3))), light.shape[1::-1])
     return average + (light - average) * (0.25 + 0.75 * moving)[:, :, None], grain
 
@@ -197,17 +206,23 @@ class Engine:
     def correction(self, roi, eyes):
         light = LINEAR[roi]
         self.average, self.grain = steady(light, self.average, self.grain)
-        lenses = [lens_mask(eye) for eye in eyes]
-        out = light + (self.average - light) * np.maximum(*lenses)[:, :, None]
-        base = out.copy()
-        for i, (eye, lens) in enumerate(zip(eyes, lenses)):
-            added, self.memory[i] = reflection(base, eye, lens, self.memory[i])
-            out -= added
-        # Return most of the original grain after correction, so that the lenses
-        # match the skin around them without the correction amplifying it.
-        grain = np.clip((light + 0.004) / (base + 0.004), 0.5, 2)
-        out *= 0.3 + 0.7 * grain
-        return np.maximum(out, 0) ** (1 / 2.2) * 255 - roi
+        delta = np.zeros_like(light)
+        for i, eye in enumerate(eyes):
+            box = lens_box(eye)
+            raw, lens = light[box], lens_mask(eye, box)
+            if not lens.any():
+                continue
+            base = raw + (self.average[box] - raw) * lens[:, :, None]
+            corner = np.float32([box[1].start, box[0].start])
+            added, self.memory[i] = reflection(base, eye - corner, lens, self.memory[i])
+            # Return most of the original grain after correction, so that the lenses
+            # match the skin around them without the correction amplifying it.
+            grain = np.clip((raw + 0.004) / (base + 0.004), 0.5, 2)
+            out = np.maximum((base - added) * (0.3 + 0.7 * grain), 0)
+            delta[box] += (cv.pow(out, 1 / 2.2) * 255 - roi[box]) * (lens > 0)[
+                :, :, None
+            ]
+        return delta
 
     def apply(self, frame, clock):
         if not self.detector:
@@ -237,6 +252,20 @@ class Engine:
         local = cv.transform(eyes - [x0, y0], mat)
         roi = cv.warpAffine(crop, mat, (280, 130), borderMode=cv.BORDER_REPLICATE)
         delta = self.correction(roi, local)
-        change = cv.warpAffine(delta, cv.invertAffineTransform(mat), crop.shape[1::-1])
-        crop[:] = np.clip(crop + change * self.opts.strength + 0.5, 0, 255)
+        # Only the lenses change, so leave the rest of the frame alone.
+        back = cv.invertAffineTransform(mat)
+        x, y, w, h = cv.boundingRect(delta.any(axis=2).astype(np.uint8))
+        if not w:
+            return frame
+        corners = np.float32(
+            [[[x - 1, y - 1], [x + w, y - 1], [x - 1, y + h], [x + w, y + h]]]
+        )
+        x, y, w, h = cv.boundingRect(cv.transform(corners, back))
+        x0, y0 = max(0, x), max(0, y)
+        part = crop[y0 : max(0, y + h), x0 : max(0, x + w)]
+        if not part.size:
+            return frame
+        back[:, 2] -= [x0, y0]
+        change = cv.warpAffine(delta, back, part.shape[1::-1])
+        cv.add(part, change * self.opts.strength, dst=part, dtype=cv.CV_8U)
         return frame
